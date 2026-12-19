@@ -27,7 +27,7 @@
 |---|---|---|---|
 | Motion blur | ✅ | ✅ | ✅ (dentro Sober, qualsiasi desktop) |
 | Ottimizzazione | ✅ | — | ✅ |
-| Compatibile con | Roblox, Froststrap, Bloxstrap, Fishstrap, Voidstrap | Roblox, AppleBlox | Sober |
+| Compatibile con | Roblox (anche dal Microsoft Store), Froststrap, Bloxstrap, Fishstrap, Voidstrap | Roblox, AppleBlox | Sober |
 | Parte da solo all'accensione | ✅ | ✅ | ✅ |
 
 ## Windows

@@ -56,7 +56,7 @@
 #include "proto/xdg-shell-client.h"
 #include "pwcap.h"
 
-#define VERSION "1.2"
+#define VERSION "1.3"
 #define BUS_NAME "io.github.secretblox"
 
 // ---------------------------------------------------------------- settings, log

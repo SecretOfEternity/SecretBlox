@@ -26,6 +26,7 @@
 #include <shellapi.h>
 #include <d3d11.h>
 #include <dxgi1_2.h>
+#include <dxgi1_5.h>
 #include <dcomp.h>
 #include <math.h>
 #include <stdarg.h>
@@ -61,6 +62,12 @@ static bool g_firstRun = false;      // no settings file yet
 static int g_language = 0;           // 0 like Windows, 1 Italian, 2 English
 static bool g_it = false;            // Italian texts (else English)
 #define TR(it, en) (g_it ? (it) : (en))
+
+// What the motion blur is doing, for the settings window
+enum BlurState { BS_WAITING, BS_ACTIVE, BS_OFF, BS_NO_EXCLUDE, BS_FAILED };
+static BlurState g_blurState = BS_WAITING;
+static WCHAR g_failText[160];       // why the last set-up failed
+static WCHAR g_gameName[64];        // the Roblox found in front
 
 static void PickLanguage() {
     g_it = g_language == 1 || (g_language == 0 && PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_ITALIAN);
@@ -177,7 +184,18 @@ static bool IsTargetProcess(DWORD pid) {
     if (!ok) return false;
     const WCHAR* name = wcsrchr(path, L'\\');
     name = name ? name + 1 : path;
-    if (!_wcsicmp(name, L"RobloxPlayerBeta.exe")) SetGpuPreference(path);
+    if (!_wcsicmp(name, L"RobloxPlayerBeta.exe")) {   // Roblox, also through Froststrap, Bloxstrap, Fishstrap...
+        SetGpuPreference(path);
+        wcscpy_s(g_gameName, L"Roblox");
+        return true;
+    }
+    // Roblox from the Microsoft Store: "Windows10Universal.exe" inside the ROBLOXCORPORATION package folder
+    if (!_wcsicmp(name, L"Windows10Universal.exe")) {
+        WCHAR up[MAX_PATH];
+        wcscpy_s(up, path);
+        _wcsupr_s(up);
+        if (wcsstr(up, L"ROBLOX")) { wcscpy_s(g_gameName, L"Roblox (Microsoft Store)"); return true; }
+    }
     WCHAR list[1024];
     wcscpy_s(list, g_targets);
     WCHAR* ctx = nullptr;
@@ -185,20 +203,39 @@ static bool IsTargetProcess(DWORD pid) {
         while (*t == L' ') t++;
         WCHAR* end = t + wcslen(t);
         while (end > t && end[-1] == L' ') *--end = 0;
-        if (*t && !_wcsicmp(t, name)) return true;
+        if (*t && !_wcsicmp(t, name)) { wcsncpy_s(g_gameName, name, _TRUNCATE); return true; }
     }
     return false;
 }
 
-// The monitor of the target game, if one is the active window.
+static BOOL CALLBACK FindCoreWindow(HWND h, LPARAM lp) {
+    WCHAR cls[64];
+    if (GetClassNameW(h, cls, 64) && !wcscmp(cls, L"Windows.UI.Core.CoreWindow")) { *(HWND*)lp = h; return FALSE; }
+    return TRUE;
+}
+
+// The monitor of the target game, if one is the active window. Microsoft Store apps (like Roblox from the Store) show
+// in a frame window of ApplicationFrameHost.exe: the game's own window is a child of it.
 static HMONITOR GameMonitor() {
     HWND fg = GetForegroundWindow();
     if (!fg || IsIconic(fg)) return nullptr;
+    HWND app = fg;
+    WCHAR cls[64] = L"";
+    GetClassNameW(fg, cls, 64);
+    if (!wcscmp(cls, L"ApplicationFrameWindow")) {
+        HWND core = nullptr;
+        EnumChildWindows(fg, FindCoreWindow, (LPARAM)&core);
+        if (core) app = core;
+    }
     DWORD pid = 0;
-    GetWindowThreadProcessId(fg, &pid);
+    GetWindowThreadProcessId(app, &pid);
     static DWORD lastPid;
     static bool lastResult;
-    if (pid != lastPid) { lastPid = pid; lastResult = IsTargetProcess(pid); }
+    if (pid != lastPid) {
+        lastPid = pid;
+        lastResult = IsTargetProcess(pid);
+        if (lastResult) Log("game in front: %ls (pid %lu)", g_gameName, (unsigned long)pid);
+    }
     return lastResult ? MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) : nullptr;
 }
 
@@ -608,24 +645,75 @@ static ID3DBlob* Compile(D3DCompile_t compile, const char* entry, const char* pr
     return code;
 }
 
+// The GPU device and the desktop capture for this monitor. On laptops with two GPUs (Intel/AMD + NVIDIA) more than one
+// adapter can list the monitor and only one of them can capture it, so each one is tried. On HDR desktops the picture
+// is asked for in ordinary 8-bit colour.
+static bool OpenCapture(HMONITOR mon, IDXGIAdapter1** pa) {
+    IDXGIFactory1* factory = nullptr;
+    if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), (void**)&factory))) {
+        swprintf_s(g_failText, L"DXGI");
+        return false;
+    }
+    bool found = false, ok = false;
+    HRESULT last = S_OK;
+    IDXGIAdapter1* adapter = nullptr;
+    for (UINT a = 0; !ok && factory->EnumAdapters1(a, &adapter) != DXGI_ERROR_NOT_FOUND; a++) {
+        DXGI_ADAPTER_DESC1 ad = {};
+        adapter->GetDesc1(&ad);
+        IDXGIOutput* o = nullptr;
+        for (UINT i = 0; !ok && adapter->EnumOutputs(i, &o) != DXGI_ERROR_NOT_FOUND; i++) {
+            DXGI_OUTPUT_DESC od;
+            IDXGIOutput1* out1 = nullptr;
+            if (SUCCEEDED(o->GetDesc(&od)) && od.Monitor == mon) o->QueryInterface(__uuidof(IDXGIOutput1), (void**)&out1);
+            Release(o);
+            if (!out1) continue;
+            found = true;
+            D3D_FEATURE_LEVEL fl = D3D_FEATURE_LEVEL_11_0;
+            HRESULT hr = D3D11CreateDevice(adapter, D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, &fl,
+                                           1, D3D11_SDK_VERSION, &g.dev, nullptr, &g.ctx);
+            if (SUCCEEDED(hr)) {
+                IDXGIOutput5* out5 = nullptr;
+                out1->QueryInterface(__uuidof(IDXGIOutput5), (void**)&out5);
+                bool tried = out5 != nullptr;
+                if (out5) {
+                    DXGI_FORMAT fmt = DXGI_FORMAT_B8G8R8A8_UNORM;
+                    hr = out5->DuplicateOutput1(g.dev, 0, 1, &fmt, &g.dupl);
+                    Release(out5);
+                }
+                if (!tried || FAILED(hr)) hr = out1->DuplicateOutput(g.dev, &g.dupl);
+            }
+            if (SUCCEEDED(hr)) {
+                ok = true;
+                adapter->AddRef();
+                *pa = adapter;
+                Log("InitGpu: capturing on %ls", ad.Description);
+            } else {
+                last = hr;
+                Log("InitGpu: capture on %ls failed 0x%08lx", ad.Description, (unsigned long)hr);
+                Release(g.dupl);
+                Release(g.ctx);
+                Release(g.dev);
+            }
+            Release(out1);
+        }
+        Release(adapter);
+    }
+    Release(factory);
+    if (!found) {
+        Log("InitGpu: no DXGI output for this monitor");
+        swprintf_s(g_failText, TR(L"monitor non trovato", L"monitor not found"));
+    } else if (!ok) {
+        swprintf_s(g_failText, TR(L"la cattura dello schermo non parte (errore 0x%08lX)", L"screen capture does not start (error 0x%08lX)"),
+                   (unsigned long)last);
+    }
+    return ok;
+}
+
 // Sets everything up for one monitor: the GPU it is connected to, the capture, the window on top.
 static bool InitGpu(HMONITOR mon) {
     FreeGpu();
-    IDXGIFactory1* factory = nullptr;
-    if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), (void**)&factory))) return false;
     IDXGIAdapter1* adapter = nullptr;
-    IDXGIOutput1* output = nullptr;
-    for (UINT a = 0; !output && factory->EnumAdapters1(a, &adapter) != DXGI_ERROR_NOT_FOUND; a++) {
-        IDXGIOutput* o = nullptr;
-        for (UINT i = 0; !output && adapter->EnumOutputs(i, &o) != DXGI_ERROR_NOT_FOUND; i++) {
-            DXGI_OUTPUT_DESC od;
-            if (SUCCEEDED(o->GetDesc(&od)) && od.Monitor == mon) o->QueryInterface(__uuidof(IDXGIOutput1), (void**)&output);
-            Release(o);
-        }
-        if (!output) Release(adapter);
-    }
-    Release(factory);
-    if (!output) { Log("InitGpu: no DXGI output for this monitor"); return false; }
+    if (!OpenCapture(mon, &adapter)) return false;
 
     static D3DCompile_t compile;
     if (!compile) {
@@ -634,21 +722,18 @@ static bool InitGpu(HMONITOR mon) {
     }
     bool ok = false;
     do {
-        D3D_FEATURE_LEVEL fl = D3D_FEATURE_LEVEL_11_0;
-        HRESULT hr = D3D11CreateDevice(adapter, D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, &fl, 1,
-                                       D3D11_SDK_VERSION, &g.dev, nullptr, &g.ctx);
-        if (FAILED(hr)) { Log("InitGpu: D3D11CreateDevice failed 0x%08lx", (unsigned long)hr); break; }
+        HRESULT hr = S_OK;
+        swprintf_s(g_failText, TR(L"errore nel preparare la scheda video", L"graphics set-up error"));
         IDXGIDevice1* dxgiDev = nullptr;
         g.dev->QueryInterface(__uuidof(IDXGIDevice1), (void**)&dxgiDev);
         if (!dxgiDev) break;
         dxgiDev->SetMaximumFrameLatency(1);   // never queue frames: every one shown as soon as it is ready
         dxgiDev->SetGPUThreadPriority(7);     // ahead of the game's work, so the blur is never late
-        hr = output->DuplicateOutput(g.dev, &g.dupl);
-        if (FAILED(hr)) { Log("InitGpu: DuplicateOutput failed 0x%08lx", (unsigned long)hr); Release(dxgiDev); break; }
         DXGI_OUTDUPL_DESC dd;
         g.dupl->GetDesc(&dd);
         if (dd.Rotation != DXGI_MODE_ROTATION_IDENTITY && dd.Rotation != DXGI_MODE_ROTATION_UNSPECIFIED) {
             Log("InitGpu: rotated monitor, not supported");
+            swprintf_s(g_failText, TR(L"monitor ruotato (verticale): non supportato", L"rotated (portrait) monitor: not supported"));
             Release(dxgiDev);
             break;
         }
@@ -656,7 +741,12 @@ static bool InitGpu(HMONITOR mon) {
         g.h = dd.ModeDesc.Height;
         Log("InitGpu: capture %dx%d", g.w, g.h);
 
-        if (!compile) { Log("InitGpu: d3dcompiler_47.dll not found"); Release(dxgiDev); break; }
+        if (!compile) {
+            Log("InitGpu: d3dcompiler_47.dll not found");
+            swprintf_s(g_failText, TR(L"manca d3dcompiler_47.dll (aggiorna Windows)", L"d3dcompiler_47.dll missing (update Windows)"));
+            Release(dxgiDev);
+            break;
+        }
         bool shadersOk = true;
         ID3DBlob* b = Compile(compile, "VS", "vs_5_0");
         if (!b || FAILED(g.dev->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g.vs))) shadersOk = false;
@@ -667,7 +757,11 @@ static bool InitGpu(HMONITOR mon) {
                 shadersOk = false;
             Release(b);
         }
-        if (!shadersOk) { Release(dxgiDev); break; }
+        if (!shadersOk) {
+            swprintf_s(g_failText, TR(L"gli shader non si compilano (vedi il diario)", L"shaders do not compile (see the log)"));
+            Release(dxgiDev);
+            break;
+        }
         D3D11_BUFFER_DESC bd = {sizeof(Params), D3D11_USAGE_DEFAULT, D3D11_BIND_CONSTANT_BUFFER, 0, 0, 0};
         D3D11_SAMPLER_DESC sd = {};
         sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
@@ -736,7 +830,6 @@ static bool InitGpu(HMONITOR mon) {
         ok = true;
         Log("InitGpu: ready (motion field %dx%d)", g.motion[0].w, g.motion[0].h);
     } while (false);
-    Release(output);
     Release(adapter);
     if (!ok) FreeGpu();
     return ok;
@@ -1372,6 +1465,8 @@ static void RestoreAll() {
 #define IDC_HW 109
 #define IDC_STATUS 110
 #define IDC_LANG 111
+#define IDC_BLURSTATE 112
+#define IDC_OPENLOG 113
 #define WM_REOPEN_SETTINGS (WM_APP + 7)
 
 static HWND g_settings;
@@ -1397,6 +1492,28 @@ static void UpdateStatus() {
                found.empty() ? TR(L"nessun Roblox installato", L"no Roblox installed") : found.c_str(),
                prof == 4 ? ProfileName(4) : ProfileName(prof), state);
     SetDlgItemTextW(g_settings, IDC_STATUS, t);
+}
+
+static void UpdateBlurState() {
+    if (!g_settings) return;
+    WCHAR t[320];
+    switch (g_blurState) {
+        case BS_ACTIVE: swprintf_s(t, TR(L"Stato: attivo su %s", L"Status: active on %s"), g_gameName[0] ? g_gameName : L"Roblox"); break;
+        case BS_OFF: wcscpy_s(t, TR(L"Stato: spento (Ctrl+Alt+B per riaccenderlo)", L"Status: off (Ctrl+Alt+B turns it back on)")); break;
+        case BS_NO_EXCLUDE:
+            wcscpy_s(t, TR(L"Stato: non disponibile, serve Windows 10 versione 2004 o più recente",
+                           L"Status: not available, needs Windows 10 version 2004 or newer"));
+            break;
+        case BS_FAILED:
+            swprintf_s(t, TR(L"Stato: non parte: %s. Manda il diario a chi ti ha dato SecretBlox.",
+                             L"Status: does not start: %s. Send the log to whoever gave you SecretBlox."), g_failText);
+            break;
+        default: wcscpy_s(t, TR(L"Stato: in attesa di Roblox (si accende quando Roblox è in primo piano)",
+                                L"Status: waiting for Roblox (turns on when Roblox is in front)"));
+    }
+    WCHAR cur[320] = L"";
+    GetDlgItemTextW(g_settings, IDC_BLURSTATE, cur, 320);
+    if (wcscmp(cur, t)) SetDlgItemTextW(g_settings, IDC_BLURSTATE, t);
 }
 
 static void UpdateAmountText() {
@@ -1486,6 +1603,12 @@ static LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                     g_autostart = IsDlgButtonChecked(h, IDC_AUTOSTART) == BST_CHECKED;
                     ApplyAutostart();
                     break;
+                case IDC_OPENLOG: {
+                    WCHAR lp[MAX_PATH];
+                    swprintf_s(lp, L"%sSecretBlox.log", g_dir);
+                    ShellExecuteW(h, L"open", L"notepad.exe", lp, nullptr, SW_SHOWNORMAL);
+                    break;
+                }
                 case IDC_LANG:
                     if (HIWORD(wp) == CBN_SELCHANGE) {
                         int l = (int)SendDlgItemMessageW(h, IDC_LANG, CB_GETCURSEL, 0, 0);
@@ -1515,10 +1638,14 @@ static LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                     break;
             }
             return 0;
+        case WM_TIMER:
+            UpdateBlurState();
+            return 0;
         case WM_CLOSE:
             DestroyWindow(h);
             return 0;
         case WM_DESTROY:
+            KillTimer(h, 1);
             g_settings = nullptr;
             return 0;
     }
@@ -1539,7 +1666,7 @@ static void ShowSettings() {
                                  CLEARTYPE_QUALITY, 0, L"Comic Sans MS");
         g_bannerBmp = (HBITMAP)LoadImageW(g_inst, MAKEINTRESOURCEW(2), IMAGE_BITMAP, 0, 0, LR_CREATEDIBSECTION);
     }
-    const int W = 560, H = 630;
+    const int W = 560, H = 664;
     DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
     RECT r = {0, 0, Sc(W), Sc(H)};
     AdjustWindowRectExForDpi(&r, style, FALSE, 0, g_dpi);
@@ -1548,7 +1675,7 @@ static void ShowSettings() {
     if (!g_settings) return;
     int top = MulDiv(W, 150, 640) + 10;   // under the banner (scaled to the window's width)   // under the banner (640 x 150 picture)
 
-    Ctl(L"BUTTON", L"Motion blur", BS_GROUPBOX, 12, top, 536, 100, 0, true);
+    Ctl(L"BUTTON", L"Motion blur", BS_GROUPBOX, 12, top, 536, 134, 0, true);
     HWND cb = Ctl(L"BUTTON", TR(L"Motion blur su Roblox   (Ctrl+Alt+B per accenderlo e spegnerlo)",
                                 L"Motion blur in Roblox   (Ctrl+Alt+B turns it on and off)"), BS_AUTOCHECKBOX | WS_TABSTOP,
                   28, top + 24, 510, 22, IDC_BLUR);
@@ -1562,8 +1689,12 @@ static void ShowSettings() {
     SendMessageW(tb, TBM_SETPOS, TRUE, g_amountPct);
     Ctl(L"STATIC", L"", SS_LEFT, 478, top + 62, 64, 20, IDC_AMOUNT_TXT, true);
     UpdateAmountText();
+    Ctl(L"STATIC", L"", SS_LEFT, 28, top + 94, 380, 34, IDC_BLURSTATE);
+    Ctl(L"BUTTON", TR(L"Apri il diario", L"Open the log"), WS_TABSTOP, 420, top + 96, 112, 26, IDC_OPENLOG);
+    UpdateBlurState();
+    SetTimer(g_settings, 1, 1000, nullptr);
 
-    int y2 = top + 112;
+    int y2 = top + 146;
     Ctl(L"BUTTON", TR(L"Ottimizzazione Roblox  (compatibile con Froststrap, Bloxstrap, Fishstrap)",
                       L"Roblox optimization  (works with Froststrap, Bloxstrap, Fishstrap)"), BS_GROUPBOX, 12, y2, 536,
         258, 0, true);
@@ -1602,7 +1733,7 @@ static void ShowSettings() {
     SendMessageW(lang, CB_ADDSTRING, 0, (LPARAM)L"Italiano");
     SendMessageW(lang, CB_ADDSTRING, 0, (LPARAM)L"English");
     SendMessageW(lang, CB_SETCURSEL, g_language, 0);
-    Ctl(L"STATIC", TR(L"SecretBlox 1.2  ·  resta attivo vicino all'orologio", L"SecretBlox 1.2  ·  stays active next to the clock"),
+    Ctl(L"STATIC", TR(L"SecretBlox 1.3  ·  resta attivo vicino all'orologio", L"SecretBlox 1.3  ·  stays active next to the clock"),
         SS_LEFT, 12, y3 + 70, 380, 20, 0);
     Ctl(L"BUTTON", TR(L"Chiudi", L"Close"), WS_TABSTOP, 448, y3 + 64, 100, 28, IDC_CLOSE);
     UpdateStatus();
@@ -1726,7 +1857,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
     QueryPerformanceFrequency(&g_freq);
     LoadSettings();
     ApplyAutostart();
-    Log("SecretBlox 1.2 start: blur_amount=%d profile=%d first_run=%d", g_amountPct, g_profile, (int)g_firstRun);
+    Log("SecretBlox 1.3 start: blur_amount=%d profile=%d first_run=%d", g_amountPct, g_profile, (int)g_firstRun);
     RetireGameMotionBlur();
     DetectHardware();
 
@@ -1805,6 +1936,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
         }
 
         HMONITOR mon = g_enabled && canBlur ? GameMonitor() : nullptr;
+        if (!g_enabled) g_blurState = BS_OFF;
+        else if (!canBlur) g_blurState = BS_NO_EXCLUDE;
+        else if (!mon && g_blurState != BS_FAILED) g_blurState = BS_WAITING;
         static bool lastActive = false;
         if ((mon != nullptr) != lastActive) { lastActive = mon != nullptr; Log(lastActive ? "game in front" : "game not in front"); }
         static LONGLONG awaySince;
@@ -1822,7 +1956,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
             shown = true;
         }
         if (mon != g.monitor) {
-            if (now.QuadPart < retryAt || !InitGpu(mon)) {
+            bool tried = now.QuadPart >= retryAt;
+            if (!tried || !InitGpu(mon)) {
+                if (tried) g_blurState = BS_FAILED;
                 if (now.QuadPart >= retryAt) retryAt = now.QuadPart + g_freq.QuadPart * (failures < 5 ? 1 : 5);
                 failures++;
                 if (shown) { ShowWindow(g_overlay, SW_HIDE); shown = false; }
@@ -1832,6 +1968,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
             failures = 0;
             shown = true;
         }
+        g_blurState = BS_ACTIVE;
         if (!Step(8)) FreeGpu();   // capture lost (resolution change, secure desktop...): set up again
     }
 
