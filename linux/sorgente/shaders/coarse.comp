@@ -1,0 +1,18 @@
+layout(set = 0, binding = 4, rgba16f) uniform writeonly image2D outImg;
+void main() {
+    ivec2 p = Pix();
+    if (Outside(p)) return;
+    float c[25];
+    for (int j = 0; j < 25; j++) c[j] = LoadL(t0, p + ivec2(j % 5 - 2, j / 5 - 2));
+    float best = Sad5(c, p, ivec2(0));
+    ivec2 bd = ivec2(0);
+    for (int dy = -4; dy <= 4; dy++)
+        for (int dx = -4; dx <= 4; dx++) {
+            float s = Sad5(c, p, ivec2(dx, dy)) + pc.lambda * 25.0 * length(vec2(dx, dy));
+            if (s < best) { best = s; bd = ivec2(dx, dy); }
+        }
+    ivec2 tc = Temporal(p);
+    float st = Sad5(c, p, tc) + pc.lambda * 25.0 * 0.5 * length(vec2(tc));
+    if (st < best) bd = tc;
+    imageStore(outImg, p, vec4(vec2(bd), 0.0, 0.0));
+}

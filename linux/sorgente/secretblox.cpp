@@ -1,6 +1,10 @@
-// SecretBlox for Linux: motion blur and FastFlag optimizer for Roblox through Sober, on KDE Plasma (Wayland).
+// SecretBlox for Linux: motion blur and FastFlag optimizer for Roblox through Sober.
 //
-// How it works:
+// Motion blur, "vulkan" mode (the default, any desktop): a Vulkan layer (vklayer.cpp) installed in Sober's own data
+// folder blurs every frame inside Sober before it is shown: no delay, nothing on top of the game. This program keeps
+// the layer installed and up to date and writes its settings.
+//
+// "overlay" mode (for Sober in OpenGL mode, KDE Plasma on Wayland only):
 //   - a small KWin script tells SecretBlox which window is active, where it is and on which monitor (over D-Bus);
 //   - while Sober is the active window, its picture is received from the ScreenCast portal (the same permission
 //     screen-sharing apps ask for; KDE remembers it) through PipeWire;
@@ -19,6 +23,8 @@
 //        secretblox --profile auto|max|balanced|performance|none
 //        secretblox --restore       Sober's original FastFlags back
 //        secretblox --status        what it is doing
+//        secretblox --mode vulkan|overlay
+//        secretblox --language auto|it|en
 //        secretblox --quit
 
 #include <wayland-client.h>
@@ -59,6 +65,22 @@ static std::string g_cfgDir, g_cfgPath, g_statePath, g_logPath;
 static bool g_enabled = true;
 static int g_amountPct = 200, g_maxBlurPx = 120, g_profile = 0;
 static std::string g_games = "sober";     // window classes that get the blur (substring, ; separated)
+static std::string g_mode = "vulkan";     // vulkan (layer inside Sober) or overlay (window capture + layer-shell)
+static std::string g_language = "auto";   // auto, it, en
+static bool g_it = false;                 // Italian texts (else English)
+#define TR(it, en) (g_it ? (it) : (en))
+static bool OverlayMode() { return g_mode == "overlay"; }
+
+static void PickLanguage() {
+    if (g_language == "it") { g_it = true; return; }
+    if (g_language == "en") { g_it = false; return; }
+    const char* vars[] = {"LC_ALL", "LC_MESSAGES", "LANGUAGE", "LANG"};
+    for (const char* v : vars) {
+        const char* x = getenv(v);
+        if (x && *x) { g_it = !strncmp(x, "it", 2); return; }
+    }
+    g_it = false;
+}
 static std::string g_restoreToken;        // the portal's remembered permission
 static bool g_testSource = false;         // testing: a synthetic moving picture instead of the portal
 static int g_dumpFrame = 0;               // testing: save the overlay's picture at this frame
@@ -132,7 +154,10 @@ static void LoadConfig() {
         else if (k == "max_blur_px") g_maxBlurPx = Clamp(ToInt(v.c_str()), 8, 400);
         else if (k == "profile") g_profile = Clamp(ToInt(v.c_str()), 0, 4);
         else if (k == "games") g_games = v;
+        else if (k == "mode") g_mode = v == "overlay" ? "overlay" : "vulkan";
+        else if (k == "language") g_language = v == "it" || v == "en" ? v : "auto";
     }
+    PickLanguage();
     std::string st;
     if (ReadFile(g_statePath, st)) {
         while (!st.empty() && (st.back() == '\n' || st.back() == '\r')) st.pop_back();
@@ -143,18 +168,22 @@ static void LoadConfig() {
 static void SaveConfig() {
     char b[1024];
     snprintf(b, sizeof(b),
-             "# SecretBlox per Linux\n"
-             "# enabled: motion blur acceso (1) o spento (0)\n"
+             "# SecretBlox for Linux / per Linux\n"
+             "# enabled: motion blur on (1) / off (0)\n"
              "enabled=%d\n"
-             "# blur_amount: lunghezza della scia, in %% del movimento di un fotogramma (25-400)\n"
+             "# blur_amount: trail length, %% of one frame's motion (25-400)\n"
              "blur_amount=%d\n"
-             "# max_blur_px: lunghezza massima della scia in pixel\n"
+             "# max_blur_px: longest trail in pixels\n"
              "max_blur_px=%d\n"
-             "# profile: 0 automatico, 1 qualita' massima, 2 bilanciato, 3 prestazioni massime, 4 non modificare Sober\n"
+             "# profile: 0 automatic, 1 max quality, 2 balanced, 3 max performance, 4 leave Sober alone\n"
              "profile=%d\n"
-             "# games: classi delle finestre su cui attivare il motion blur (separate da ;)\n"
+             "# mode: vulkan (inside Sober, recommended) or overlay (Sober in OpenGL mode, KDE Plasma only)\n"
+             "mode=%s\n"
+             "# language: auto, it, en\n"
+             "language=%s\n"
+             "# games: window classes that get the motion blur in overlay mode (separated by ;)\n"
              "games=%s\n",
-             (int)g_enabled, g_amountPct, g_maxBlurPx, g_profile, g_games.c_str());
+             (int)g_enabled, g_amountPct, g_maxBlurPx, g_profile, g_mode.c_str(), g_language.c_str(), g_games.c_str());
     WriteFile(g_cfgPath, b);
 }
 
@@ -178,21 +207,27 @@ static bool IsGame(const std::string& cls) {
 // ---------------------------------------------------------------- optimizer: Sober's FastFlags
 
 struct FlagDef { const char* key; const char* val[3]; };
-static const FlagDef kFlags[] = {   // only flags on Roblox's allowlist; nullptr = keep what was there before
+// Only flags on Roblox's allowlist; nullptr = keep what was there before. "Max quality" sharpens the textures but
+// leaves the costly things (forced MSAA, long detail distances) to the game, so it never lowers the frame rate.
+static const FlagDef kFlags[] = {
     {"DFFlagTextureQualityOverrideEnabled", {"true", "true", "true"}},
     {"DFIntTextureQualityOverride", {"3", "2", "1"}},
-    {"FIntDebugForceMSAASamples", {"4", "2", "1"}},
-    {"DFIntCSGLevelOfDetailSwitchingDistance", {"10000", "2000", "100"}},
-    {"DFIntCSGLevelOfDetailSwitchingDistanceL12", {"10000", "1000", "75"}},
-    {"DFIntCSGLevelOfDetailSwitchingDistanceL23", {"10000", "1500", "100"}},
-    {"DFIntCSGLevelOfDetailSwitchingDistanceL34", {"10000", "2500", "150"}},
+    {"FIntDebugForceMSAASamples", {nullptr, "1", "1"}},
+    {"DFIntCSGLevelOfDetailSwitchingDistance", {nullptr, "2000", "100"}},
+    {"DFIntCSGLevelOfDetailSwitchingDistanceL12", {nullptr, "1000", "75"}},
+    {"DFIntCSGLevelOfDetailSwitchingDistanceL23", {nullptr, "1500", "100"}},
+    {"DFIntCSGLevelOfDetailSwitchingDistanceL34", {nullptr, "2500", "150"}},
     {"FIntGrassMovementReducedMotionFactor", {nullptr, "50", "0"}},
     {"FIntFRMMinGrassDistance", {nullptr, nullptr, "0"}},
     {"FIntFRMMaxGrassDistance", {nullptr, nullptr, "0"}},
     {"DFFlagDebugPauseVoxelizer", {nullptr, nullptr, "true"}},
+    {"DFIntDebugFRMQualityLevelOverride", {nullptr, nullptr, "5"}},   // graphics level 1-21: low, steady frame rate
 };
-static const char* kProfileNames[5] = {"automatico", "qualita' massima", "bilanciato", "prestazioni massime",
-                                        "non modificare Sober"};
+static const char* ProfileName(int p) {
+    static const char* it[5] = {"automatico", "qualita' massima", "bilanciato", "prestazioni massime", "non modificare Sober"};
+    static const char* en[5] = {"automatic", "max quality", "balanced", "max performance", "leave Sober alone"};
+    return (g_it ? it : en)[p < 0 || p > 4 ? 0 : p];
+}
 static int g_tier = 2;   // the profile that fits this PC (found once OpenGL runs)
 static std::string g_gpuName = "?";
 
@@ -339,7 +374,7 @@ static bool ApplySober(int prof) {
     }
     bool ok = WriteFile(path, s);
     if (ok && !prof) unlink(bak.c_str());
-    Log("optimizer: Sober %s (%s)", prof ? "flags written" : "flags restored", prof ? kProfileNames[prof] : "");
+    Log("optimizer: Sober %s (%s)", prof ? "flags written" : "flags restored", prof ? ProfileName(prof) : "");
     return ok;
 }
 
@@ -536,7 +571,7 @@ static void DetectHardware() {
                       (vram > 0 && vram < 1.5);
     if (vram == 0 && !integrated) vram = 4;   // unknown: assume a mid-range card
     g_tier = integrated || vram < 3 || ram < 6 ? 3 : vram >= 5.5 && ram >= 11 ? 1 : 2;
-    Log("hardware: %s, %.1f GB video, %.1f GB RAM -> profile %s", g_gpuName.c_str(), vram, ram, kProfileNames[g_tier]);
+    Log("hardware: %s, %.1f GB video, %.1f GB RAM -> profile %s", g_gpuName.c_str(), vram, ram, ProfileName(g_tier));
 }
 
 // ---------------------------------------------------------------- shaders (the same as the Windows version)
@@ -926,6 +961,27 @@ static void Present() {
     wl_display_flush(g_dpy);
 }
 
+static double g_lastFrame = 0;
+static bool g_drawn = false;   // the overlay shows a blurred picture
+
+static double NowSec() {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec + ts.tv_nsec * 1e-9;
+}
+
+// Overlay mode: when no new frame came for a moment (game paused, capture stalled), take the blurred picture away
+// so it does not stay over the live game in the wrong place.
+static gboolean ClearStale(gpointer) {
+    if (!g_drawn || NowSec() - g_lastFrame < 0.06) return G_SOURCE_CONTINUE;
+    g_drawn = false;
+    bool keep = g.havePrev;
+    g.havePrev = false;
+    Present();   // draws nothing: transparent
+    g.havePrev = keep;
+    return G_SOURCE_CONTINUE;
+}
+
 // A new picture of the game: upload, estimate the motion, draw the blur.
 static void OnFrame(void*, const uint8_t* data, int w, int h, int stride, int bgr, int cx, int cy, int cw, int ch) {
     if (!g.ready || !g_win.game || !g_enabled) return;
@@ -960,6 +1016,8 @@ static void OnFrame(void*, const uint8_t* data, int w, int h, int stride, int bg
         g.finIdx = 1 - g.finIdx;
     }
     Present();
+    g_lastFrame = NowSec();
+    g_drawn = true;
     g.lumaIdx = P;
     g.havePrev = true;
     static int frames;
@@ -1303,6 +1361,135 @@ static void UnloadKwinScript() {
     if (r) g_variant_unref(r);
 }
 
+// ---------------------------------------------------------------- vulkan mode: the layer inside Sober
+
+static std::string Home() { const char* h = getenv("HOME"); return h ? h : ""; }
+static std::string SoberData() { return Home() + "/.var/app/org.vinegarhq.Sober/data"; }
+static std::string LayerDir() { return SoberData() + "/secretblox"; }
+static std::string LayerManifest() { return SoberData() + "/vulkan/implicit_layer.d/secretblox.json"; }
+
+// where install.sh put the layer (or next to this program, when run from the unpacked folder)
+static std::string LayerSource() {
+    std::string a = Home() + "/.local/share/secretblox/libsecretblox_vk.so";
+    if (Exists(a)) return a;
+    char exe[4096];
+    ssize_t n = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+    if (n > 0) {
+        exe[n] = 0;
+        std::string d = exe;
+        d = d.substr(0, d.rfind('/'));
+        if (Exists(d + "/libsecretblox_vk.so")) return d + "/libsecretblox_vk.so";
+    }
+    return "";
+}
+
+static void WriteLayerSettings() {
+    if (!Exists(LayerDir())) return;
+    char b[160];
+    snprintf(b, sizeof(b), "enabled=%d\nblur_amount=%d\nmax_blur_px=%d\n", (int)(g_enabled && !OverlayMode()), g_amountPct,
+             g_maxBlurPx);
+    WriteFile(LayerDir() + "/settings.ini", b);
+}
+
+static void RemoveLayer() {
+    unlink(LayerManifest().c_str());
+    unlink((LayerDir() + "/libsecretblox_vk.so").c_str());
+    unlink((LayerDir() + "/settings.ini").c_str());
+    unlink((LayerDir() + "/status").c_str());
+    unlink((LayerDir() + "/layer.log").c_str());
+    unlink((LayerDir() + "/dump-before.ppm").c_str());
+    unlink((LayerDir() + "/dump-after.ppm").c_str());
+    rmdir(LayerDir().c_str());
+}
+
+// Keeps the layer installed in Sober (vulkan mode) or removed (overlay mode). Sober loads it the next time it starts.
+static void EnsureLayer() {
+    if (OverlayMode()) {
+        if (Exists(LayerManifest())) { unlink(LayerManifest().c_str()); Log("layer: removed (overlay mode)"); }
+        return;
+    }
+    std::string src = LayerSource();
+    if (src.empty()) { Log("layer: libsecretblox_vk.so not found (run install.sh again)"); return; }
+    MakeDirs(LayerDir());
+    MakeDirs(SoberData() + "/vulkan/implicit_layer.d");
+    std::string so = LayerDir() + "/libsecretblox_vk.so", a, b;
+    ReadFile(src, a);
+    if (!ReadFile(so, b) || a != b) {
+        if (WriteFile(so, a)) { chmod(so.c_str(), 0755); Log("layer: installed in Sober (%zu bytes)", a.size()); }
+        else Log("layer: cannot write %s", so.c_str());
+    }
+    std::string m =
+        "{\n"
+        "  \"file_format_version\": \"1.1.2\",\n"
+        "  \"layer\": {\n"
+        "    \"name\": \"VK_LAYER_SECRETBLOX_motion_blur\",\n"
+        "    \"type\": \"GLOBAL\",\n"
+        "    \"library_path\": \"" + so + "\",\n"
+        "    \"api_version\": \"1.3.0\",\n"
+        "    \"implementation_version\": \"2\",\n"
+        "    \"description\": \"SecretBlox motion blur for Roblox (Sober)\",\n"
+        "    \"functions\": {\"vkNegotiateLoaderLayerInterfaceVersion\": \"vkNegotiateLoaderLayerInterfaceVersion\"},\n"
+        "    \"disable_environment\": {\"SECRETBLOX_DISABLE\": \"1\"}\n"
+        "  }\n"
+        "}\n";
+    std::string cur;
+    if (!ReadFile(LayerManifest(), cur) || cur != m) WriteFile(LayerManifest(), m);
+    WriteLayerSettings();
+}
+
+// what the layer reports (it rewrites the status file every 2 seconds while Sober draws)
+static std::string LayerState(std::string* size) {
+    std::string st, p = LayerDir() + "/status";
+    struct stat sb;
+    if (stat(p.c_str(), &sb) != 0 || time(nullptr) - sb.st_mtime > 6 || !ReadFile(p, st)) return "";
+    // "state WxH pid" (not sscanf: with new glibc headers it needs glibc 2.38)
+    size_t sp = st.find(' ');
+    std::string state = st.substr(0, sp);
+    if (size && sp != std::string::npos) *size = st.substr(sp + 1, st.find(' ', sp + 1) - sp - 1);
+    while (!state.empty() && (state.back() == '\n' || state.back() == '\r')) state.pop_back();
+    return state;
+}
+
+static bool SoberRunning() {
+    GDir* d = g_dir_open("/proc", 0, nullptr);
+    if (!d) return false;
+    bool found = false;
+    while (const char* n = g_dir_read_name(d)) {
+        if (n[0] < '0' || n[0] > '9') continue;
+        std::string c;
+        if (ReadFile(std::string("/proc/") + n + "/comm", c) && (c == "sober\n" || c == "sober")) { found = true; break; }
+    }
+    g_dir_close(d);
+    return found;
+}
+
+static void Notify(const char* body);
+
+// Every few seconds in vulkan mode: if Sober runs but the layer never reports, say why (once per Sober session).
+static gboolean WatchLayer(gpointer) {
+    static int seen = 0;
+    static bool warned = false;
+    if (OverlayMode() || !g_enabled) return G_SOURCE_CONTINUE;
+    if (!SoberRunning()) { seen = 0; warned = false; return G_SOURCE_CONTINUE; }
+    if (!LayerState(nullptr).empty()) { seen = 0; return G_SOURCE_CONTINUE; }
+    if (++seen < 6 || warned) return G_SOURCE_CONTINUE;   // ~30 s after Sober started
+    warned = true;
+    std::string cfg;
+    ReadFile(Home() + "/.var/app/org.vinegarhq.Sober/config/sober/config.json", cfg);
+    size_t p = cfg.find("\"use_opengl\"");
+    bool gl = p != std::string::npos && cfg.find("true", p) < cfg.find_first_of(",}", p);
+    Log("layer: Sober runs but the layer does not report (%s)", gl ? "Sober uses OpenGL" : "not loaded");
+    Notify(gl ? TR("Sober usa OpenGL: il motion blur di SecretBlox funziona con Vulkan. Togli \"use_opengl\": true "
+                   "dalla configurazione di Sober, oppure usa: secretblox --mode overlay",
+                   "Sober is using OpenGL: SecretBlox's motion blur works with Vulkan. Remove \"use_opengl\": true from "
+                   "Sober's config, or use: secretblox --mode overlay")
+              : TR("Il motion blur non è partito in Sober. Chiudi e riapri Sober; se non va, guarda "
+                   "~/.var/app/org.vinegarhq.Sober/data/secretblox/layer.log",
+                   "The motion blur did not start in Sober. Close and reopen Sober; if it still fails, see "
+                   "~/.var/app/org.vinegarhq.Sober/data/secretblox/layer.log"));
+    return G_SOURCE_CONTINUE;
+}
+
 // ---------------------------------------------------------------- D-Bus service
 
 static GMainLoop* g_loopMain;
@@ -1322,24 +1509,44 @@ static void OnMethod(GDBusConnection*, const gchar*, const gchar*, const gchar*,
         g_dbus_method_invocation_return_value(inv, nullptr);
     } else if (!strcmp(method, "Reload")) {
         int oldProfile = g_profile;
+        std::string oldMode = g_mode;
         LoadConfig();
         if (g_profile != oldProfile) ApplyProfile();
+        if (g_mode != oldMode) {
+            Log("mode: %s", g_mode.c_str());
+            if (!OverlayMode()) { g_win = ActiveWin(); UnloadKwinScript(); }
+            else if (g_dpy && g.ready) LoadKwinScript();
+        }
+        EnsureLayer();
+        WriteLayerSettings();
         UpdateActive();
         Log("settings reloaded: blur %s, length %d%%, profile %s", g_enabled ? "on" : "off", g_amountPct,
-            kProfileNames[g_profile]);
+            ProfileName(g_profile));
         g_dbus_method_invocation_return_value(inv, nullptr);
     } else if (!strcmp(method, "Quit")) {
         g_dbus_method_invocation_return_value(inv, nullptr);
         g_main_loop_quit(g_loopMain);
     } else if (!strcmp(method, "Status")) {
-        char b[512];
-        snprintf(b, sizeof(b),
-                 "SecretBlox %s\nmotion blur: %s, scia %d%%\nprofilo: %s (consigliato: %s, scheda video: %s)\n"
-                 "finestra attiva: %s%s\ncattura: %s",
-                 VERSION, g_enabled ? "acceso" : "spento", g_amountPct, kProfileNames[g_profile], kProfileNames[g_tier],
-                 g_gpuName.c_str(), g_win.cls.empty() ? "?" : g_win.cls.c_str(), g_win.game ? " (gioco)" : "",
-                 g_cap == CAP_RUNNING ? "attiva" : g_cap == CAP_ASKING ? "in attesa del permesso"
-                 : g_cap == CAP_REFUSED ? "rifiutata" : "non ancora avviata");
+        char b[768];
+        std::string where;
+        if (!OverlayMode()) {
+            std::string sz, st = LayerState(&sz);
+            where = st == "running" ? std::string(TR("attivo dentro Sober (", "working inside Sober (")) + sz + ")"
+                    : st == "off" ? TR("spento", "off")
+                    : st == "unsupported" ? TR("Sober usa un formato d'immagine non supportato", "Sober uses an unsupported picture format")
+                    : st == "failed" ? TR("errore (vedi layer.log)", "error (see layer.log)")
+                    : SoberRunning() ? TR("Sober è aperto ma il livello non risponde (riapri Sober)", "Sober is open but the layer does not answer (reopen Sober)")
+                    : TR("in attesa di Sober", "waiting for Sober");
+        } else {
+            where = std::string(TR("finestra attiva: ", "active window: ")) + (g_win.cls.empty() ? "?" : g_win.cls) +
+                    (g_win.game ? TR(" (gioco)", " (game)") : "") + TR(", cattura: ", ", capture: ") +
+                    (g_cap == CAP_RUNNING ? TR("attiva", "running") : g_cap == CAP_ASKING ? TR("in attesa del permesso", "waiting for permission")
+                     : g_cap == CAP_REFUSED ? TR("rifiutata", "refused") : TR("non ancora avviata", "not started yet"));
+        }
+        snprintf(b, sizeof(b), TR("SecretBlox %s (modalità %s)\nmotion blur: %s, scia %d%%\n%s\nprofilo: %s (consigliato: %s, scheda video: %s)",
+                                  "SecretBlox %s (%s mode)\nmotion blur: %s, trail %d%%\n%s\nprofile: %s (recommended: %s, graphics: %s)"),
+                 VERSION, g_mode.c_str(), g_enabled ? TR("acceso", "on") : TR("spento", "off"), g_amountPct, where.c_str(),
+                 ProfileName(g_profile), ProfileName(g_tier), g_gpuName.c_str());
         g_dbus_method_invocation_return_value(inv, g_variant_new("(s)", b));
     }
 }
@@ -1412,7 +1619,7 @@ static int SendCommand(const char* method, bool print) {
     GVariant* r = g_dbus_connection_call_sync(bus, BUS_NAME, "/", BUS_NAME, method, nullptr, nullptr,
                                               G_DBUS_CALL_FLAGS_NONE, 3000, nullptr, &err);
     if (!r) {
-        if (print) printf("SecretBlox non è in esecuzione.\n");
+        if (print) printf("%s\n", TR("SecretBlox non è in esecuzione.", "SecretBlox is not running."));
         if (err) g_error_free(err);
         return 1;
     }
@@ -1445,28 +1652,31 @@ int main(int argc, char** argv) {
         if (a == "--toggle" || a == "--on" || a == "--off") {
             g_enabled = a == "--on" ? true : a == "--off" ? false : !g_enabled;
             SaveConfig();
-            printf("Motion blur %s.\n", g_enabled ? "acceso" : "spento");
-            Notify(g_enabled ? "Motion blur acceso" : "Motion blur spento");
-            SendCommand("Reload", false);
+            const char* msg = g_enabled ? TR("Motion blur acceso", "Motion blur on") : TR("Motion blur spento", "Motion blur off");
+            printf("%s.\n", msg);
+            Notify(msg);
+            if (SendCommand("Reload", false)) WriteLayerSettings();
             return 0;
         }
         if (a == "--amount" && i + 1 < argc) {
             g_amountPct = Clamp(ToInt(argv[i + 1]), 25, 400);
             SaveConfig();
-            printf("Lunghezza della scia: %d%%.\n", g_amountPct);
-            SendCommand("Reload", false);
+            printf(TR("Lunghezza della scia: %d%%.\n", "Trail length: %d%%.\n"), g_amountPct);
+            if (SendCommand("Reload", false)) WriteLayerSettings();
             return 0;
         }
         if (a == "--profile" && i + 1 < argc) {
             std::string p = argv[i + 1];
             g_profile = p == "max" ? 1 : p == "balanced" ? 2 : p == "performance" ? 3 : p == "none" ? 4 : 0;
             SaveConfig();
-            printf("Profilo: %s.\n", kProfileNames[g_profile]);
-            Notify((std::string("Profilo: ") + kProfileNames[g_profile] + ". Vale dal prossimo avvio di Sober.").c_str());
+            printf(TR("Profilo: %s.\n", "Profile: %s.\n"), ProfileName(g_profile));
+            Notify((std::string(TR("Profilo: ", "Profile: ")) + ProfileName(g_profile) +
+                    TR(". Vale dal prossimo avvio di Sober.", ". It applies the next time Sober starts.")).c_str());
             if (SendCommand("Reload", false)) {   // not running: apply it here
                 if (g_profile == 4) ApplySober(0);
                 else if (g_profile) ApplySober(g_profile);
-                else printf("Il profilo automatico viene applicato al prossimo avvio di SecretBlox.\n");
+                else printf("%s\n", TR("Il profilo automatico viene applicato al prossimo avvio di SecretBlox.",
+                                        "The automatic profile is applied the next time SecretBlox starts."));
             }
             return 0;
         }
@@ -1475,22 +1685,54 @@ int main(int argc, char** argv) {
             SaveConfig();
             SendCommand("Reload", false);
             ApplySober(0);
-            printf("FastFlag originali di Sober ripristinate.\n");
-            Notify("FastFlag originali di Sober ripristinate.");
+            const char* msg = TR("FastFlag originali di Sober ripristinate.", "Sober's original FastFlags restored.");
+            printf("%s\n", msg);
+            Notify(msg);
             return 0;
         }
+        if (a == "--mode" && i + 1 < argc) {
+            g_mode = std::string(argv[i + 1]) == "overlay" ? "overlay" : "vulkan";
+            SaveConfig();
+            printf(TR("Modalità: %s.\n", "Mode: %s.\n"), g_mode.c_str());
+            if (SendCommand("Reload", false)) EnsureLayer();
+            if (!OverlayMode()) printf("%s\n", TR("Riapri Sober per attivare il motion blur.", "Reopen Sober to start the motion blur."));
+            return 0;
+        }
+        if (a == "--language" && i + 1 < argc) {
+            std::string l = argv[i + 1];
+            g_language = l == "it" || l == "en" ? l : "auto";
+            SaveConfig();
+            PickLanguage();
+            printf(TR("Lingua: %s.\n", "Language: %s.\n"), g_language.c_str());
+            SendCommand("Reload", false);
+            return 0;
+        }
+        if (a == "--install-layer") { EnsureLayer(); return 0; }
+        if (a == "--remove-layer") { RemoveLayer(); return 0; }
         if (a == "--test-source") g_testSource = true;
         if (a == "--test-window") g_testWindow = true;
         if (a == "--dump" && i + 1 < argc) g_dumpFrame = ToInt(argv[++i]);
         if (a == "--help" || a == "-h") {
-            printf("SecretBlox %s per Linux (Sober su KDE Plasma)\n"
-                   "  secretblox               avvia (di solito parte da solo)\n"
-                   "  secretblox --toggle      accende o spegne il motion blur\n"
-                   "  secretblox --amount N    lunghezza della scia (25-400, 200 = normale)\n"
-                   "  secretblox --profile auto|max|balanced|performance|none\n"
-                   "  secretblox --restore     rimette le FastFlag originali di Sober\n"
-                   "  secretblox --status      cosa sta facendo\n"
-                   "  secretblox --quit        lo chiude\n", VERSION);
+            printf(TR("SecretBlox %s per Linux (Sober)\n"
+                      "  secretblox               avvia (di solito parte da solo)\n"
+                      "  secretblox --toggle      accende o spegne il motion blur\n"
+                      "  secretblox --amount N    lunghezza della scia (25-400, 200 = normale)\n"
+                      "  secretblox --profile auto|max|balanced|performance|none\n"
+                      "  secretblox --restore     rimette le FastFlag originali di Sober\n"
+                      "  secretblox --mode vulkan|overlay   vulkan = dentro Sober (consigliato)\n"
+                      "  secretblox --language auto|it|en\n"
+                      "  secretblox --status      cosa sta facendo\n"
+                      "  secretblox --quit        lo chiude\n",
+                      "SecretBlox %s for Linux (Sober)\n"
+                      "  secretblox               start (normally starts by itself)\n"
+                      "  secretblox --toggle      motion blur on / off\n"
+                      "  secretblox --amount N    trail length (25-400, 200 = normal)\n"
+                      "  secretblox --profile auto|max|balanced|performance|none\n"
+                      "  secretblox --restore     puts Sober's original FastFlags back\n"
+                      "  secretblox --mode vulkan|overlay   vulkan = inside Sober (recommended)\n"
+                      "  secretblox --language auto|it|en\n"
+                      "  secretblox --status      what it is doing\n"
+                      "  secretblox --quit        closes it\n"), VERSION);
             return 0;
         }
     }
@@ -1507,30 +1749,43 @@ int main(int argc, char** argv) {
                                                 G_VARIANT_TYPE("(u)"), G_DBUS_CALL_FLAGS_NONE, -1, nullptr, &err);
     guint32 ownRes = 0;
     if (own) { g_variant_get(own, "(u)", &ownRes); g_variant_unref(own); }
-    if (ownRes != 1) { Log("already running"); printf("SecretBlox è già in esecuzione.\n"); return 0; }
+    if (ownRes != 1) { Log("already running"); printf("%s\n", TR("SecretBlox è già in esecuzione.", "SecretBlox is already running.")); return 0; }
     GDBusNodeInfo* node = g_dbus_node_info_new_for_xml(kIntro, nullptr);
     g_dbus_connection_register_object(g_bus, "/", node->interfaces[0], &kVt, nullptr, nullptr, nullptr);
 
+    Log("mode: %s, language: %s", g_mode.c_str(), g_it ? "it" : "en");
+    EnsureLayer();
+
+    // Wayland + OpenGL: needed for the overlay mode, and used in both modes to recognise the graphics card
     g_dpy = wl_display_connect(nullptr);
-    if (!g_dpy) { Log("no Wayland session: SecretBlox for Linux needs KDE Plasma on Wayland"); return 1; }
-    wl_registry* reg = wl_display_get_registry(g_dpy);
-    wl_registry_add_listener(reg, &kRegL, nullptr);
-    wl_display_roundtrip(g_dpy);
-    wl_display_roundtrip(g_dpy);
-    if (!g_comp || !g_layerShell) { Log("this desktop has no layer-shell (GNOME?): the overlay cannot be shown"); return 1; }
-    for (auto* o : g_outputs) Log("monitor %s, scale %d", o->name.c_str(), o->scale);
-    if (!InitEgl() || !InitPrograms()) return 1;
-    g.ready = true;
-    DetectHardware();
+    if (g_dpy) {
+        wl_registry* reg = wl_display_get_registry(g_dpy);
+        wl_registry_add_listener(reg, &kRegL, nullptr);
+        wl_display_roundtrip(g_dpy);
+        wl_display_roundtrip(g_dpy);
+        for (auto* o : g_outputs) Log("monitor %s, scale %d", o->name.c_str(), o->scale);
+        if (InitEgl()) {
+            DetectHardware();
+            if (OverlayMode() && InitPrograms()) g.ready = true;
+        }
+    } else {
+        Log("no Wayland session");
+    }
+    if (OverlayMode() && (!g_dpy || !g_comp || !g_layerShell || !g.ready))
+        Log("overlay mode needs KDE Plasma on Wayland (layer-shell + OpenGL 3.3): no motion blur");
     if (firstRun || EffectiveProfile() != 4) ApplyProfile();
 
     g_loopMain = g_main_loop_new(nullptr, FALSE);
-    g_unix_fd_add(wl_display_get_fd(g_dpy), (GIOCondition)(G_IO_IN | G_IO_ERR | G_IO_HUP), OnWayland, nullptr);
+    if (g_dpy) g_unix_fd_add(wl_display_get_fd(g_dpy), (GIOCondition)(G_IO_IN | G_IO_ERR | G_IO_HUP), OnWayland, nullptr);
     g_unix_signal_add(SIGTERM, OnSignal, nullptr);
     g_unix_signal_add(SIGINT, OnSignal, nullptr);
-    if (g_testWindow) OnActive("org.vinegarhq.Sober|0|0|0|0|0|0|0|0||0|0|0|0|true");
-    else LoadKwinScript();
-    if (g_testSource) g_timeout_add(16, TestTick, nullptr);
+    if (OverlayMode() && g.ready && g_layerShell) {
+        if (g_testWindow) OnActive("org.vinegarhq.Sober|0|0|0|0|0|0|0|0||0|0|0|0|true");
+        else LoadKwinScript();
+        if (g_testSource) g_timeout_add(16, TestTick, nullptr);
+    }
+    g_timeout_add_seconds(5, WatchLayer, nullptr);
+    g_timeout_add(50, ClearStale, nullptr);
     g_main_loop_run(g_loopMain);
 
     Log("quit");
@@ -1538,6 +1793,6 @@ int main(int argc, char** argv) {
     pwcap_close();
     DestroyOverlay();
     if (g_egl != EGL_NO_DISPLAY) eglTerminate(g_egl);
-    wl_display_disconnect(g_dpy);
+    if (g_dpy) wl_display_disconnect(g_dpy);
     return 0;
 }

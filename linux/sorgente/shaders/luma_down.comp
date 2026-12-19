@@ -1,0 +1,8 @@
+layout(set = 0, binding = 4, r32f) uniform writeonly image2D outImg;
+void main() {
+    ivec2 p = Pix();
+    if (Outside(p)) return;
+    ivec2 q = p * 2;
+    float s = LoadL(t0, q) + LoadL(t0, q + ivec2(1, 0)) + LoadL(t0, q + ivec2(0, 1)) + LoadL(t0, q + ivec2(1, 1));
+    imageStore(outImg, p, vec4(s * 0.25));
+}

@@ -1,0 +1,31 @@
+layout(set = 0, binding = 4, rgba8) uniform writeonly image2D outImg;
+// t0 this frame, t1 previous frame, t2 motion (quarter size). Writes the finished picture:
+// the original, with the moving parts blurred along their motion (HUD and still parts untouched).
+float IGN(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+vec3 Diff(ivec2 q) {
+    q = clamp(q, ivec2(0), ivec2(pc.srcSize) - 1);
+    return abs(texelFetch(t0, q, 0).rgb - texelFetch(t1, q, 0).rgb);
+}
+void main() {
+    ivec2 p = Pix();
+    if (Outside(p)) return;
+    vec4 orig = texelFetch(t0, p, 0);
+    vec2 uv = (vec2(p) + 0.5) / pc.srcSize;
+    vec2 v = texture(t2, uv).xy * 4.0 * pc.amount;
+    float len = length(v);
+    if (len > pc.maxLen) { v *= pc.maxLen / len; len = pc.maxLen; }
+    if (len < 1.0) { imageStore(outImg, p, orig); return; }
+    vec3 d = max(max(Diff(p), Diff(p + ivec2(2, 0))), max(Diff(p - ivec2(2, 0)), max(Diff(p + ivec2(0, 2)), Diff(p - ivec2(0, 2)))));
+    float moving = clamp(max(d.r, max(d.g, d.b)) * 25.0 - 0.1, 0.0, 1.0);
+    float a = clamp((len - 1.0) * 0.5, 0.0, 1.0) * moving;
+    if (a < 0.004) { imageStore(outImg, p, orig); return; }
+    int n = clamp(int(ceil(len * 0.5)), 4, 48);
+    float jit = IGN(vec2(p) + 0.5 + pc.seed);
+    vec3 acc = vec3(0.0);
+    for (int i = 0; i < n; i++) {
+        float t = (float(i) + jit) / float(n) - 0.5;
+        acc += texture(t0, uv + v * t / pc.srcSize).rgb;
+    }
+    acc /= float(n);
+    imageStore(outImg, p, vec4(mix(orig.rgb, acc, a), orig.a));
+}

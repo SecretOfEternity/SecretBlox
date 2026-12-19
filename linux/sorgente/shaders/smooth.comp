@@ -1,0 +1,15 @@
+layout(set = 0, binding = 4, rgba16f) uniform writeonly image2D outImg;
+void main() {
+    ivec2 p = Pix();
+    if (Outside(p)) return;
+    vec2 vc = LoadM(p), acc = vec2(0.0);
+    float wsum = 0.0;
+    for (int j = 0; j < 25; j++) {
+        ivec2 o = ivec2(j % 5 - 2, j / 5 - 2);
+        vec2 v = LoadM(p + o * 2), dv = v - vc;
+        float w = exp(-dot(dv, dv) * 0.35 - dot(vec2(o), vec2(o)) * 0.1);
+        acc += v * w;
+        wsum += w;
+    }
+    imageStore(outImg, p, vec4(acc / wsum, 0.0, 0.0));
+}

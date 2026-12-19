@@ -21,9 +21,9 @@ for S in 16 32 128 256 512; do
 done
 iconutil -c icns build/AppIcon.iconset -o "$APP/Contents/Resources/AppIcon.icns"
 codesign --force --deep --sign - "$APP"
-cp LEGGIMI.txt build/
+cp LEGGIMI.txt README.txt build/
 cd build
 ditto -c -k --sequesterRsrc --keepParent SecretBlox.app SecretBlox.zip
-mkdir -p SecretBlox-Mac && cp -R SecretBlox.app LEGGIMI.txt SecretBlox-Mac/
+mkdir -p SecretBlox-Mac && cp -R SecretBlox.app LEGGIMI.txt README.txt SecretBlox-Mac/
 ditto -c -k --sequesterRsrc --keepParent SecretBlox-Mac SecretBlox-Mac.zip
 echo "Fatto: $(pwd)/SecretBlox-Mac.zip"

@@ -1,0 +1,10 @@
+layout(set = 0, binding = 4, rgba16f) uniform writeonly image2D outImg;
+vec2 Med3(vec2 a, vec2 b, vec2 c) { return max(min(a, b), min(max(a, b), c)); }
+void main() {
+    ivec2 p = Pix();
+    if (Outside(p)) return;
+    vec2 r0 = Med3(LoadM(p + ivec2(-1, -1)), LoadM(p + ivec2(0, -1)), LoadM(p + ivec2(1, -1)));
+    vec2 r1 = Med3(LoadM(p + ivec2(-1, 0)), LoadM(p), LoadM(p + ivec2(1, 0)));
+    vec2 r2 = Med3(LoadM(p + ivec2(-1, 1)), LoadM(p + ivec2(0, 1)), LoadM(p + ivec2(1, 1)));
+    imageStore(outImg, p, vec4(Med3(r0, r1, r2), 0.0, 0.0));
+}

@@ -1,9 +1,10 @@
 #!/bin/sh
-# Compila SecretBlox per Linux. Servono i pacchetti di sviluppo:
-#   Fedora:        sudo dnf install gcc-c++ pipewire-devel wayland-devel mesa-libEGL-devel libglvnd-devel glib2-devel
-#   Arch/CachyOS:  sudo pacman -S --needed base-devel pipewire wayland libglvnd glib2
-#   Ubuntu/Kubuntu/Debian: sudo apt install g++ libpipewire-0.3-dev libspa-0.2-dev libwayland-dev libegl-dev libopengl-dev libgl-dev libglib2.0-dev
-#   openSUSE:      sudo zypper install gcc-c++ pipewire-devel wayland-devel libglvnd-devel glib2-devel
+# Builds SecretBlox for Linux: the program (secretblox) and the Vulkan layer that blurs inside Sober
+# (libsecretblox_vk.so). Development packages needed:
+#   Fedora:        sudo dnf install gcc-c++ pipewire-devel wayland-devel mesa-libEGL-devel libglvnd-devel glib2-devel vulkan-headers
+#   Arch/CachyOS:  sudo pacman -S --needed base-devel pipewire wayland libglvnd glib2 vulkan-headers
+#   Ubuntu/Kubuntu/Debian: sudo apt install g++ libpipewire-0.3-dev libspa-0.2-dev libwayland-dev libegl-dev libopengl-dev libgl-dev libglib2.0-dev libvulkan-dev
+#   openSUSE:      sudo zypper install gcc-c++ pipewire-devel wayland-devel libglvnd-devel glib2-devel vulkan-devel
 set -e
 cd "$(dirname "$0")"
 mkdir -p build/proto
@@ -17,4 +18,5 @@ cc -O2 -c pwcap.c $(pkg-config --cflags libpipewire-0.3) $(pkg-config --cflags l
 c++ -std=c++17 -O2 -Ibuild -c secretblox.cpp $(pkg-config --cflags gio-2.0 gio-unix-2.0 wayland-client) -o build/secretblox.o
 c++ -o secretblox build/secretblox.o build/pwcap.o build/proto/*-protocol.o \
   $(pkg-config --libs libpipewire-0.3 wayland-egl wayland-client egl opengl gio-2.0 gio-unix-2.0) -lm
-echo "Fatto: $(pwd)/secretblox"
+c++ -std=c++17 -O2 -fPIC -shared -fvisibility=hidden -Wl,--version-script=vklayer.map vklayer.cpp -o libsecretblox_vk.so
+echo "Done / Fatto: $(pwd)/secretblox $(pwd)/libsecretblox_vk.so"

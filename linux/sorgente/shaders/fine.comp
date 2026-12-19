@@ -1,0 +1,33 @@
+layout(set = 0, binding = 4, rgba16f) uniform writeonly image2D outImg;
+void main() {
+    ivec2 p = Pix();
+    if (Outside(p)) return;
+    ivec2 pred = Predicted(p);
+    float c[9];
+    for (int j = 0; j < 9; j++) c[j] = LoadL(t0, p + ivec2(j % 3 - 1, j / 3 - 1));
+    float c25[25];
+    for (int j = 0; j < 25; j++) c25[j] = j < 9 ? c[j] : 0.0;
+    if (Contrast(c25, 9) < 0.006) { imageStore(outImg, p, vec4(vec2(pred), 0.0, 0.0)); return; }
+    float best = 1e9;
+    ivec2 bd = pred;
+    for (int dy = -1; dy <= 1; dy++)
+        for (int dx = -1; dx <= 1; dx++) {
+            float s = Sad3(c, p, pred + ivec2(dx, dy)) + pc.lambda * 9.0 * length(vec2(dx, dy));
+            if (s < best) { best = s; bd = pred + ivec2(dx, dy); }
+        }
+    ivec2 q = p / 2, off = (p & 1) * 2 - 1;
+    ivec2 cand[4] = ivec2[4](PredictedAt(q + ivec2(off.x, 0)), PredictedAt(q + ivec2(0, off.y)), PredictedAt(q + off), Temporal(p));
+    for (int k = 0; k < 4; k++) {
+        float s = Sad3(c, p, cand[k]) + pc.lambda * 9.0;
+        if (s < best) { best = s; bd = cand[k]; }
+    }
+    float zero = Sad3(c, p, ivec2(0)), b0 = Sad3(c, p, bd);
+    if (zero <= b0 + 9.0 * 0.002) { imageStore(outImg, p, vec4(0.0)); return; }
+    float xm = Sad3(c, p, bd + ivec2(-1, 0)), xp = Sad3(c, p, bd + ivec2(1, 0));
+    float ym = Sad3(c, p, bd + ivec2(0, -1)), yp = Sad3(c, p, bd + ivec2(0, 1));
+    vec2 sub = vec2(0.0);
+    float dxn = xm - 2.0 * b0 + xp, dyn = ym - 2.0 * b0 + yp;
+    if (dxn > 1e-4) sub.x = clamp(0.5 * (xm - xp) / dxn, -0.5, 0.5);
+    if (dyn > 1e-4) sub.y = clamp(0.5 * (ym - yp) / dyn, -0.5, 0.5);
+    imageStore(outImg, p, vec4(vec2(bd) + sub, 0.0, 0.0));
+}

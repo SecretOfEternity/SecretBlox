@@ -1,29 +1,31 @@
 #!/bin/sh
-# Installa SecretBlox per Linux (motion blur e ottimizzazione per Roblox con Sober, su KDE Plasma).
-# Solo per il tuo utente: niente sudo.
+# SecretBlox for Linux (Sober): installs for your user only, no sudo.
+# SecretBlox per Linux (Sober): si installa solo per il tuo utente, senza sudo.
 set -e
 DIR=$(cd "$(dirname "$0")" && pwd)
 BIN="$HOME/.local/bin"
 SHARE="$HOME/.local/share"
 APPS="$SHARE/applications"
 AUTO="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
-echo "== Installazione di SecretBlox =="
+case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in it*) IT=1 ;; *) IT= ;; esac
+say() { if [ -n "$IT" ]; then echo "$1"; else echo "$2"; fi; }
 
-case "${XDG_CURRENT_DESKTOP:-}" in
-  *KDE*) ;;
-  *) echo "Attenzione: SecretBlox per Linux funziona su KDE Plasma; questo desktop sembra '${XDG_CURRENT_DESKTOP:-sconosciuto}'." ;;
-esac
-[ "${XDG_SESSION_TYPE:-}" = "wayland" ] || echo "Attenzione: serve la sessione Wayland di Plasma (questa sembra '${XDG_SESSION_TYPE:-sconosciuta}')."
-command -v flatpak >/dev/null 2>&1 && flatpak info org.vinegarhq.Sober >/dev/null 2>&1 || echo "Nota: Sober non risulta installato (flatpak org.vinegarhq.Sober)."
+say "== Installazione di SecretBlox ==" "== Installing SecretBlox =="
+if ! command -v flatpak >/dev/null 2>&1 || ! flatpak info org.vinegarhq.Sober >/dev/null 2>&1; then
+  say "Nota: Sober non risulta installato (flatpak org.vinegarhq.Sober)." "Note: Sober does not seem to be installed (flatpak org.vinegarhq.Sober)."
+fi
 
 mkdir -p "$BIN" "$APPS" "$AUTO" "$SHARE/secretblox"
 "$BIN/secretblox" --quit >/dev/null 2>&1 || true
 sleep 1
 install -m 755 "$DIR/secretblox" "$BIN/secretblox"
+install -m 755 "$DIR/libsecretblox_vk.so" "$SHARE/secretblox/libsecretblox_vk.so"
 if ! "$BIN/secretblox" --help >/dev/null 2>&1; then
-  echo "Il programma pronto non parte su questa distribuzione: lo compilo dal sorgente..."
+  say "Il programma pronto non parte su questa distribuzione: lo compilo dal sorgente..." \
+      "The ready-made program does not run on this distribution: building it from source..."
   sh "$DIR/sorgente/build.sh"
   install -m 755 "$DIR/sorgente/secretblox" "$BIN/secretblox"
+  install -m 755 "$DIR/sorgente/libsecretblox_vk.so" "$SHARE/secretblox/libsecretblox_vk.so"
 fi
 for s in 256 128 64 48 32; do
   mkdir -p "$SHARE/icons/hicolor/${s}x${s}/apps"
@@ -35,8 +37,10 @@ cat > "$APPS/secretblox.desktop" <<DESK
 [Desktop Entry]
 Type=Application
 Name=SecretBlox
-GenericName=Motion blur per Roblox
-Comment=Accende o spegne il motion blur di SecretBlox (Sober)
+GenericName=Motion blur for Roblox
+GenericName[it]=Motion blur per Roblox
+Comment=Turns SecretBlox's motion blur on or off (Sober)
+Comment[it]=Accende o spegne il motion blur di SecretBlox (Sober)
 Exec="$BIN/secretblox" --toggle
 Icon=secretblox
 Categories=Game;Utility;
@@ -44,31 +48,38 @@ Keywords=roblox;sober;motion blur;
 Actions=status;max;balanced;performance;auto;restore;uninstall;
 
 [Desktop Action status]
-Name=Cosa sta facendo SecretBlox
+Name=What SecretBlox is doing
+Name[it]=Cosa sta facendo SecretBlox
 Exec="$BIN/secretblox" --status
 
 [Desktop Action max]
-Name=Profilo: qualità massima
+Name=Profile: max quality
+Name[it]=Profilo: qualità massima
 Exec="$BIN/secretblox" --profile max
 
 [Desktop Action balanced]
-Name=Profilo: bilanciato
+Name=Profile: balanced
+Name[it]=Profilo: bilanciato
 Exec="$BIN/secretblox" --profile balanced
 
 [Desktop Action performance]
-Name=Profilo: prestazioni massime
+Name=Profile: max performance
+Name[it]=Profilo: prestazioni massime
 Exec="$BIN/secretblox" --profile performance
 
 [Desktop Action auto]
-Name=Profilo: automatico
+Name=Profile: automatic
+Name[it]=Profilo: automatico
 Exec="$BIN/secretblox" --profile auto
 
 [Desktop Action restore]
-Name=Ripristina le FastFlag originali di Sober
+Name=Restore Sober's original FastFlags
+Name[it]=Ripristina le FastFlag originali di Sober
 Exec="$BIN/secretblox" --restore
 
 [Desktop Action uninstall]
-Name=Disinstalla SecretBlox
+Name=Uninstall SecretBlox
+Name[it]=Disinstalla SecretBlox
 Exec=sh "$SHARE/secretblox/uninstall.sh"
 DESK
 
@@ -76,18 +87,21 @@ cat > "$AUTO/secretblox.desktop" <<DESK
 [Desktop Entry]
 Type=Application
 Name=SecretBlox
-Comment=Motion blur e ottimizzazione per Roblox (Sober)
+Comment=Motion blur and optimization for Roblox (Sober)
+Comment[it]=Motion blur e ottimizzazione per Roblox (Sober)
 Exec="$BIN/secretblox"
 Icon=secretblox
 X-KDE-autostart-phase=2
 NoDisplay=true
 DESK
 
+"$BIN/secretblox" --install-layer || true
 command -v kbuildsycoca6 >/dev/null 2>&1 && kbuildsycoca6 >/dev/null 2>&1 || true
 command -v kbuildsycoca5 >/dev/null 2>&1 && kbuildsycoca5 >/dev/null 2>&1 || true
 nohup "$BIN/secretblox" >/dev/null 2>&1 &
 echo
-echo "Fatto! SecretBlox è attivo e partirà da solo a ogni accesso."
-echo "La prima volta che apri Sober, KDE ti chiede quale finestra condividere:"
-echo "scegli Sober e spunta 'Consenti il ripristino' (o simile), così non te lo chiede più."
-echo "Nel menu delle applicazioni trovi 'SecretBlox' (clic = accendi/spegni) e, col tasto destro, profili e altre opzioni."
+say "Fatto! SecretBlox è attivo e partirà da solo a ogni accesso." "Done! SecretBlox is running and will start by itself every time you log in."
+say "Chiudi Sober se è aperto e riaprilo: il motion blur lavora dentro Sober, niente da scegliere." \
+    "Close Sober if it is open and start it again: the motion blur works inside Sober, nothing to choose."
+say "Nel menu delle applicazioni trovi 'SecretBlox' (clic = accendi/spegni) e, col tasto destro, profili e altre opzioni." \
+    "In the application menu you will find 'SecretBlox' (click = on/off); right-click it for profiles and more."

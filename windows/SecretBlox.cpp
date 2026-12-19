@@ -58,6 +58,13 @@ static bool g_debugDump = false;     // testing: save a few pictures of the blur
 static int g_profile = 0;            // optimizer: 0 automatic, 1 max quality, 2 balanced, 3 performance, 4 leave Roblox alone
 static bool g_gbsPending = false;    // quality and frame rate still to be written into Roblox's settings (when it closes)
 static bool g_firstRun = false;      // no settings file yet
+static int g_language = 0;           // 0 like Windows, 1 Italian, 2 English
+static bool g_it = false;            // Italian texts (else English)
+#define TR(it, en) (g_it ? (it) : (en))
+
+static void PickLanguage() {
+    g_it = g_language == 1 || (g_language == 0 && PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_ITALIAN);
+}
 
 static void Log(const char* fmt, ...) {
     static WCHAR path[MAX_PATH];
@@ -108,6 +115,8 @@ static void LoadSettings() {
     g_autostart = IniInt(L"autostart", 1) != 0;
     g_profile = Clamp(IniInt(L"profile", 0), 0, 4);
     g_gbsPending = IniInt(L"gbs_pending", 0) != 0;
+    g_language = Clamp(IniInt(L"language", 0), 0, 2);
+    PickLanguage();
     g_debugCapture = GetPrivateProfileIntW(L"blur", L"debug_capture", 0, g_iniPath) != 0;
     g_debugDump = GetPrivateProfileIntW(L"blur", L"debug_dump", 0, g_iniPath) != 0;
     WCHAR probe[8];
@@ -980,14 +989,16 @@ static bool Step(UINT timeoutMs) {
 // Only flags on Roblox's allowlist (anything else is ignored by the client, and could look like tampering).
 // Values per profile: maximum quality, balanced, performance. nullptr = keep what was there before SecretBlox.
 struct FlagDef { const char* key; const char* val[3]; };
+// "Max quality" sharpens the textures but leaves the costly things (forced MSAA, long detail distances) to the game,
+// so it never lowers the frame rate.
 static const FlagDef kFlags[] = {
     {"DFFlagTextureQualityOverrideEnabled", {"True", "True", "True"}},
     {"DFIntTextureQualityOverride", {"3", "2", "1"}},
-    {"FIntDebugForceMSAASamples", {"4", "2", "1"}},
-    {"DFIntCSGLevelOfDetailSwitchingDistance", {"10000", "2000", "100"}},
-    {"DFIntCSGLevelOfDetailSwitchingDistanceL12", {"10000", "1000", "75"}},
-    {"DFIntCSGLevelOfDetailSwitchingDistanceL23", {"10000", "1500", "100"}},
-    {"DFIntCSGLevelOfDetailSwitchingDistanceL34", {"10000", "2500", "150"}},
+    {"FIntDebugForceMSAASamples", {nullptr, "1", "1"}},
+    {"DFIntCSGLevelOfDetailSwitchingDistance", {nullptr, "2000", "100"}},
+    {"DFIntCSGLevelOfDetailSwitchingDistanceL12", {nullptr, "1000", "75"}},
+    {"DFIntCSGLevelOfDetailSwitchingDistanceL23", {nullptr, "1500", "100"}},
+    {"DFIntCSGLevelOfDetailSwitchingDistanceL34", {nullptr, "2500", "150"}},
     {"FIntGrassMovementReducedMotionFactor", {nullptr, "50", "0"}},
     {"FIntFRMMinGrassDistance", {nullptr, nullptr, "0"}},
     {"FIntFRMMaxGrassDistance", {nullptr, nullptr, "0"}},
@@ -995,12 +1006,15 @@ static const FlagDef kFlags[] = {
 };
 static const int kQuality[3] = {10, 7, 4};   // Roblox's graphics quality slider (1-10) per profile
 static const int kFpsCap = 240;              // the highest frame rate limit Roblox offers
-static const WCHAR* kProfileNames[5] = {L"Automatico", L"Qualità massima", L"Bilanciato", L"Prestazioni massime",
-                                         L"Non modificare Roblox"};
+static const WCHAR* ProfileName(int p) {
+    static const WCHAR* it[5] = {L"Automatico", L"Qualità massima", L"Bilanciato", L"Prestazioni massime", L"Non modificare Roblox"};
+    static const WCHAR* en[5] = {L"Automatic", L"Max quality", L"Balanced", L"Max performance", L"Leave Roblox alone"};
+    return (g_it ? it : en)[p < 0 || p > 4 ? 0 : p];
+}
 
 // ---- the PC ----
 struct Hardware {
-    WCHAR gpu[128] = L"sconosciuta";
+    WCHAR gpu[128] = L"?";
     double vramGB = 0, ramGB = 0;
     bool integrated = false;
     int tier = 2;   // the profile that fits: 1 max quality, 2 balanced, 3 performance
@@ -1332,6 +1346,8 @@ static void RestoreAll() {
 #define IDC_CLOSE 108
 #define IDC_HW 109
 #define IDC_STATUS 110
+#define IDC_LANG 111
+#define WM_REOPEN_SETTINGS (WM_APP + 7)
 
 static HWND g_settings;
 static HBITMAP g_bannerBmp;
@@ -1348,11 +1364,13 @@ static void UpdateStatus() {
     FlagFiles(&found);
     WCHAR t[512];
     int prof = EffectiveProfile();
-    const WCHAR* state = prof == 4 ? L"Roblox non viene modificato."
-                       : g_gbsPending ? L"Qualità grafica e limite FPS verranno scritti appena chiudi Roblox."
-                                      : L"Applicato.";
-    swprintf_s(t, L"Trovati: %s\nProfilo in uso: %s. %s", found.empty() ? L"nessun Roblox installato" : found.c_str(),
-               prof == 4 ? kProfileNames[4] : kProfileNames[prof], state);
+    const WCHAR* state = prof == 4 ? TR(L"Roblox non viene modificato.", L"Roblox is left alone.")
+                       : g_gbsPending ? TR(L"Qualità grafica e limite FPS verranno scritti appena chiudi Roblox.",
+                                           L"Graphics quality and FPS limit will be written as soon as you close Roblox.")
+                                      : TR(L"Applicato.", L"Applied.");
+    swprintf_s(t, TR(L"Trovati: %s\nProfilo in uso: %s. %s", L"Found: %s\nProfile in use: %s. %s"),
+               found.empty() ? TR(L"nessun Roblox installato", L"no Roblox installed") : found.c_str(),
+               prof == 4 ? ProfileName(4) : ProfileName(prof), state);
     SetDlgItemTextW(g_settings, IDC_STATUS, t);
 }
 
@@ -1443,6 +1461,16 @@ static LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                     g_autostart = IsDlgButtonChecked(h, IDC_AUTOSTART) == BST_CHECKED;
                     ApplyAutostart();
                     break;
+                case IDC_LANG:
+                    if (HIWORD(wp) == CBN_SELCHANGE) {
+                        int l = (int)SendDlgItemMessageW(h, IDC_LANG, CB_GETCURSEL, 0, 0);
+                        g_language = Clamp(l, 0, 2);
+                        SaveInt(L"language", g_language);
+                        PickLanguage();
+                        UpdateTray();
+                        PostMessageW(g_overlay, WM_REOPEN_SETTINGS, 0, 0);   // rebuilt in the new language
+                    }
+                    break;
                 case IDC_APPLY:
                     g_profile = (int)SendDlgItemMessageW(h, IDC_PROFILE, CB_GETCURSEL, 0, 0);
                     if (g_profile < 0) g_profile = 0;
@@ -1496,10 +1524,11 @@ static void ShowSettings() {
     int top = MulDiv(W, 150, 640) + 10;   // under the banner (scaled to the window's width)   // under the banner (640 x 150 picture)
 
     Ctl(L"BUTTON", L"Motion blur", BS_GROUPBOX, 12, top, 536, 100, 0, true);
-    HWND cb = Ctl(L"BUTTON", L"Motion blur su Roblox   (Ctrl+Alt+B per accenderlo e spegnerlo)", BS_AUTOCHECKBOX | WS_TABSTOP,
+    HWND cb = Ctl(L"BUTTON", TR(L"Motion blur su Roblox   (Ctrl+Alt+B per accenderlo e spegnerlo)",
+                                L"Motion blur in Roblox   (Ctrl+Alt+B turns it on and off)"), BS_AUTOCHECKBOX | WS_TABSTOP,
                   28, top + 24, 510, 22, IDC_BLUR);
     SendMessageW(cb, BM_SETCHECK, g_enabled ? BST_CHECKED : BST_UNCHECKED, 0);
-    Ctl(L"STATIC", L"Lunghezza della scia", SS_LEFT, 28, top + 62, 150, 20, 0);
+    Ctl(L"STATIC", TR(L"Lunghezza della scia", L"Trail length"), SS_LEFT, 28, top + 62, 150, 20, 0);
     HWND tb = Ctl(TRACKBAR_CLASSW, L"", TBS_HORZ | TBS_AUTOTICKS | WS_TABSTOP, 180, top + 56, 290, 30, IDC_AMOUNT);
     SendMessageW(tb, TBM_SETRANGE, TRUE, MAKELPARAM(25, 400));
     SendMessageW(tb, TBM_SETTICFREQ, 25, 0);
@@ -1510,35 +1539,47 @@ static void ShowSettings() {
     UpdateAmountText();
 
     int y2 = top + 112;
-    Ctl(L"BUTTON", L"Ottimizzazione Roblox  (compatibile con Froststrap, Bloxstrap, Fishstrap)", BS_GROUPBOX, 12, y2, 536,
+    Ctl(L"BUTTON", TR(L"Ottimizzazione Roblox  (compatibile con Froststrap, Bloxstrap, Fishstrap)",
+                      L"Roblox optimization  (works with Froststrap, Bloxstrap, Fishstrap)"), BS_GROUPBOX, 12, y2, 536,
         258, 0, true);
     WCHAR hw[300];
-    swprintf_s(hw, L"Il tuo PC: %s, %.0f GB di memoria video, %.0f GB di RAM.\nProfilo consigliato: %s.", g_hw.gpu,
-               g_hw.vramGB, g_hw.ramGB, kProfileNames[g_hw.tier]);
+    swprintf_s(hw, TR(L"Il tuo PC: %s, %.0f GB di memoria video, %.0f GB di RAM.\nProfilo consigliato: %s.",
+                      L"Your PC: %s, %.0f GB video memory, %.0f GB RAM.\nRecommended profile: %s."), g_hw.gpu,
+               g_hw.vramGB, g_hw.ramGB, ProfileName(g_hw.tier));
     Ctl(L"STATIC", hw, SS_LEFT, 28, y2 + 22, 504, 46, IDC_HW);
-    Ctl(L"STATIC", L"Profilo", SS_LEFT, 28, y2 + 78, 60, 20, 0);
+    Ctl(L"STATIC", TR(L"Profilo", L"Profile"), SS_LEFT, 28, y2 + 78, 60, 20, 0);
     HWND combo = Ctl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, 92, y2 + 74, 280, 200, IDC_PROFILE);
     for (int i = 0; i < 5; i++) {
         WCHAR item[96];
-        if (i == 0) swprintf_s(item, L"Automatico (%s)", kProfileNames[g_hw.tier]);
-        else wcscpy_s(item, kProfileNames[i]);
+        if (i == 0) swprintf_s(item, TR(L"Automatico (%s)", L"Automatic (%s)"), ProfileName(g_hw.tier));
+        else wcscpy_s(item, ProfileName(i));
         SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)item);
     }
     SendMessageW(combo, CB_SETCURSEL, g_profile, 0);
-    Ctl(L"BUTTON", L"Applica", BS_DEFPUSHBUTTON | WS_TABSTOP, 392, y2 + 73, 140, 28, IDC_APPLY);
+    Ctl(L"BUTTON", TR(L"Applica", L"Apply"), BS_DEFPUSHBUTTON | WS_TABSTOP, 392, y2 + 73, 140, 28, IDC_APPLY);
     Ctl(L"STATIC",
-        L"Usa solo le FastFlag permesse da Roblox: nessun rischio di ban. Le tue FastFlag restano dove sono. "
-        L"Limite FPS a 240; sui PC deboli alza le FPS togliendo le cose pesanti (luci voxel, MSAA, texture, erba).",
+        TR(L"Solo FastFlag permesse da Roblox: nessun rischio di ban. Le tue FastFlag restano dove sono. Limite FPS a 240. "
+           L"Qualità massima non toglie FPS; sui PC deboli alza le FPS togliendo le cose pesanti (luci voxel, MSAA, erba).",
+           L"Only FastFlags allowed by Roblox: no ban risk. Your own FastFlags stay as they are. FPS limit 240. "
+           L"Max quality costs no FPS; on weak PCs it raises FPS by removing heavy things (voxel lighting, MSAA, grass)."),
         SS_LEFT, 28, y2 + 108, 504, 58, 0);
     Ctl(L"STATIC", L"", SS_LEFT, 28, y2 + 168, 504, 52, IDC_STATUS);
-    Ctl(L"BUTTON", L"Ripristina originali", WS_TABSTOP, 28, y2 + 222, 170, 26, IDC_RESTORE);
+    Ctl(L"BUTTON", TR(L"Ripristina originali", L"Restore originals"), WS_TABSTOP, 28, y2 + 222, 170, 26, IDC_RESTORE);
 
     int y3 = y2 + 270;
-    Ctl(L"BUTTON", L"Generale", BS_GROUPBOX, 12, y3, 536, 56, 0, true);
-    HWND as = Ctl(L"BUTTON", L"Avvia SecretBlox con Windows", BS_AUTOCHECKBOX | WS_TABSTOP, 28, y3 + 24, 300, 22, IDC_AUTOSTART);
+    Ctl(L"BUTTON", TR(L"Generale", L"General"), BS_GROUPBOX, 12, y3, 536, 56, 0, true);
+    HWND as = Ctl(L"BUTTON", TR(L"Avvia SecretBlox con Windows", L"Start SecretBlox with Windows"), BS_AUTOCHECKBOX | WS_TABSTOP,
+                  28, y3 + 24, 260, 22, IDC_AUTOSTART);
     SendMessageW(as, BM_SETCHECK, g_autostart ? BST_CHECKED : BST_UNCHECKED, 0);
-    Ctl(L"STATIC", L"SecretBlox 1.0  ·  resta attivo vicino all'orologio", SS_LEFT, 12, y3 + 70, 330, 20, 0);
-    Ctl(L"BUTTON", L"Chiudi", WS_TABSTOP, 448, y3 + 64, 100, 28, IDC_CLOSE);
+    Ctl(L"STATIC", TR(L"Lingua", L"Language"), SS_LEFT, 300, y3 + 27, 70, 20, 0);
+    HWND lang = Ctl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, 372, y3 + 22, 160, 120, IDC_LANG);
+    SendMessageW(lang, CB_ADDSTRING, 0, (LPARAM)TR(L"Come Windows", L"Like Windows"));
+    SendMessageW(lang, CB_ADDSTRING, 0, (LPARAM)L"Italiano");
+    SendMessageW(lang, CB_ADDSTRING, 0, (LPARAM)L"English");
+    SendMessageW(lang, CB_SETCURSEL, g_language, 0);
+    Ctl(L"STATIC", TR(L"SecretBlox 1.1  ·  resta attivo vicino all'orologio", L"SecretBlox 1.1  ·  stays active next to the clock"),
+        SS_LEFT, 12, y3 + 70, 380, 20, 0);
+    Ctl(L"BUTTON", TR(L"Chiudi", L"Close"), WS_TABSTOP, 448, y3 + 64, 100, 28, IDC_CLOSE);
     UpdateStatus();
     ShowWindow(g_settings, SW_SHOW);
     SetForegroundWindow(g_settings);
@@ -1555,7 +1596,7 @@ static bool g_quit;
 static UINT g_taskbarCreated;
 
 static void UpdateTray() {
-    swprintf_s(g_tray.szTip, L"SecretBlox: motion blur %s", g_enabled ? L"attivo" : L"spento");
+    swprintf_s(g_tray.szTip, L"SecretBlox: motion blur %s", g_enabled ? TR(L"attivo", L"on") : TR(L"spento", L"off"));
     Shell_NotifyIconW(NIM_MODIFY, &g_tray);
     if (g_settings) CheckDlgButton(g_settings, IDC_BLUR, g_enabled ? BST_CHECKED : BST_UNCHECKED);
 }
@@ -1581,10 +1622,11 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 ShowSettings();
             } else if (LOWORD(lp) == WM_RBUTTONUP) {
                 HMENU m = CreatePopupMenu();
-                AppendMenuW(m, MF_STRING, ID_SETTINGS, L"Apri SecretBlox");
-                AppendMenuW(m, MF_STRING | (g_enabled ? MF_CHECKED : 0), ID_TOGGLE, L"Motion blur attivo\tCtrl+Alt+B");
+                AppendMenuW(m, MF_STRING, ID_SETTINGS, TR(L"Apri SecretBlox", L"Open SecretBlox"));
+                AppendMenuW(m, MF_STRING | (g_enabled ? MF_CHECKED : 0), ID_TOGGLE,
+                            TR(L"Motion blur attivo\tCtrl+Alt+B", L"Motion blur on\tCtrl+Alt+B"));
                 AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
-                AppendMenuW(m, MF_STRING, ID_EXIT, L"Esci");
+                AppendMenuW(m, MF_STRING, ID_EXIT, TR(L"Esci", L"Quit"));
                 SetMenuDefaultItem(m, ID_SETTINGS, FALSE);
                 POINT pt;
                 GetCursorPos(&pt);
@@ -1598,6 +1640,10 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_DISPLAYCHANGE:
             FreeGpu();   // set up again on the next frame
+            return 0;
+        case WM_REOPEN_SETTINGS:
+            if (g_settings) DestroyWindow(g_settings);
+            ShowSettings();
             return 0;
     }
     return DefWindowProcW(h, msg, wp, lp);
@@ -1630,8 +1676,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
         LoadSettings();
         RestoreAll();
         if (g_gbsPending)
-            MessageBoxW(nullptr, L"Le FastFlag originali sono state ripristinate. Qualità grafica e limite FPS di Roblox "
-                                 L"non si possono ripristinare mentre Roblox è aperto: chiudilo e reimpostali dal menu di Roblox.",
+            MessageBoxW(nullptr, TR(L"Le FastFlag originali sono state ripristinate. Qualità grafica e limite FPS di Roblox "
+                                    L"non si possono ripristinare mentre Roblox è aperto: chiudilo e reimpostali dal menu di Roblox.",
+                                    L"The original FastFlags have been restored. Roblox's graphics quality and FPS limit cannot be "
+                                    L"restored while Roblox is open: close it and set them again from Roblox's menu."),
                         L"SecretBlox", MB_ICONINFORMATION);
         return 0;
     }
@@ -1653,7 +1701,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
     QueryPerformanceFrequency(&g_freq);
     LoadSettings();
     ApplyAutostart();
-    Log("SecretBlox 1.0 start: blur_amount=%d profile=%d first_run=%d", g_amountPct, g_profile, (int)g_firstRun);
+    Log("SecretBlox 1.1 start: blur_amount=%d profile=%d first_run=%d", g_amountPct, g_profile, (int)g_firstRun);
     RetireGameMotionBlur();
     DetectHardware();
 

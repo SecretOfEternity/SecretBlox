@@ -5,3 +5,5 @@ mac/build/
 linux/sorgente/build/
 linux/sorgente/secretblox
 linux/secretblox
+linux/sorgente/libsecretblox_vk.so
+linux/libsecretblox_vk.so

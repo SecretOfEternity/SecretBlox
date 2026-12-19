@@ -1,0 +1,11 @@
+layout(set = 0, binding = 4, r32f) uniform writeonly image2D outImg;
+// colour -> luma at a quarter of the size (exact 4x4 box from 4 bilinear taps); t0 = this frame
+void main() {
+    ivec2 p = Pix();
+    if (Outside(p)) return;
+    vec2 base = vec2(p) * 4.0, inv = 1.0 / pc.srcSize;
+    vec3 k = pc.bgr > 0.5 ? vec3(0.114, 0.587, 0.299) : vec3(0.299, 0.587, 0.114);
+    float s = dot(texture(t0, (base + vec2(1, 1)) * inv).rgb, k) + dot(texture(t0, (base + vec2(3, 1)) * inv).rgb, k) +
+              dot(texture(t0, (base + vec2(1, 3)) * inv).rgb, k) + dot(texture(t0, (base + vec2(3, 3)) * inv).rgb, k);
+    imageStore(outImg, p, vec4(s * 0.25));
+}

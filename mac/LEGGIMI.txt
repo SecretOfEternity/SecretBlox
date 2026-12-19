@@ -2,6 +2,7 @@ SecretBlox per Mac
 ==================
 Motion blur in gioco per Roblox, anche quando lo apri con AppleBlox.
 Serve macOS 13 Ventura o più recente (Mac con Apple Silicon o Intel).
+(English: see README.txt)
 
 INSTALLAZIONE
 1. Trascina SecretBlox.app nella cartella Applicazioni.
@@ -23,7 +24,7 @@ SecretBlox vive in alto a destra nella barra dei menu (l'icona con la S galattic
 e parte da solo a ogni accesso. Quando Roblox è in primo piano il motion blur si
 accende da solo; HUD, chat e parti ferme restano nitide.
 Dal menu: accendi/spegni (Cmd+B col menu aperto), intensità della scia,
-avvio all'accesso, diario e uscita.
+avvio all'accesso, lingua, diario e uscita.
 
 PROBLEMI
 - Niente blur: controlla il permesso Registrazione schermo (vedi sopra).

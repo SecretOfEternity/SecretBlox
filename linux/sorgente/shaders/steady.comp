@@ -1,0 +1,7 @@
+layout(set = 0, binding = 4, rgba16f) uniform writeonly image2D outImg;
+void main() {
+    ivec2 p = Pix();
+    if (Outside(p)) return;
+    vec2 v = LoadM(p), vp = texelFetch(t1, p, 0).xy, dv = v - vp;
+    imageStore(outImg, p, vec4(dot(dv, dv) < 4.0 ? mix(vp, v, 0.6) : v, 0.0, 0.0));
+}

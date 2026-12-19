@@ -48,6 +48,20 @@ enum Settings {
         get { let v = d.integer(forKey: "amount"); return v == 0 ? 100 : v }
         set { d.set(newValue, forKey: "amount") }
     }
+    /// "auto" (like macOS), "it" or "en"
+    static var language: String {
+        get { d.string(forKey: "language") ?? "auto" }
+        set { d.set(newValue, forKey: "language") }
+    }
+}
+
+/// Italian or English text, by the language setting (auto: the Mac's preferred language)
+func T(_ it: String, _ en: String) -> String {
+    switch Settings.language {
+    case "it": return it
+    case "en": return en
+    default: return (Locale.preferredLanguages.first ?? "en").hasPrefix("it") ? it : en
+    }
 }
 
 // MARK: - Metal shaders (compiled at startup)
@@ -419,7 +433,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, SCStre
     var starting = false
     var permissionOK = false
     var lastActive = Date.distantPast
-    var statusText = "In attesa di Roblox"
+    var statusText = T("In attesa di Roblox", "Waiting for Roblox")
     var timer: Timer?
     let captureQueue = DispatchQueue(label: "secretblox.capture", qos: .userInteractive)
 
@@ -437,9 +451,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, SCStre
     }
 
     func applicationDidFinishLaunching(_ note: Notification) {
-        log("SecretBlox 1.0 started (macOS \(ProcessInfo.processInfo.operatingSystemVersionString))")
+        log("SecretBlox 1.1 started (macOS \(ProcessInfo.processInfo.operatingSystemVersionString))")
         renderer = Renderer()
-        if renderer == nil { statusText = "Errore: Metal non disponibile" }
+        if renderer == nil { statusText = T("Errore: Metal non disponibile", "Error: Metal not available") }
 
         overlay = OverlayWindow()
         metalView = MetalView(frame: overlay.contentLayoutRect)
@@ -496,13 +510,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, SCStre
         menu.addItem(st)
         menu.addItem(.separator())
 
-        let on = item("Motion blur acceso", #selector(toggleBlur), key: "b")
+        let on = item(T("Motion blur acceso", "Motion blur on"), #selector(toggleBlur), key: "b")
         on.state = Settings.enabled ? .on : .off
         menu.addItem(on)
 
-        let amountItem = item("Intensità della scia", nil)
+        let amountItem = item(T("Intensità della scia", "Trail strength"), nil)
         let sub = NSMenu()
-        for (name, value) in [("Leggera", 50), ("Normale", 100), ("Forte", 175), ("Massima", 300)] {
+        for (name, value) in [(T("Leggera", "Light"), 50), (T("Normale", "Normal"), 100), (T("Forte", "Strong"), 175),
+                              (T("Massima", "Maximum"), 300)] {
             let a = item(name, #selector(setAmount(_:)))
             a.tag = value
             a.state = Settings.amount == value ? .on : .off
@@ -512,15 +527,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, SCStre
         menu.addItem(amountItem)
 
         if !permissionOK {
-            menu.addItem(item("Apri il permesso Registrazione schermo…", #selector(openPermission)))
+            menu.addItem(item(T("Apri il permesso Registrazione schermo…", "Open the Screen Recording permission…"),
+                              #selector(openPermission)))
         }
         menu.addItem(.separator())
-        let login = item("Avvia all'accesso", #selector(toggleLogin))
+        let langItem = item(T("Lingua", "Language"), nil)
+        let langSub = NSMenu()
+        for (name, code) in [(T("Come il Mac", "Like the Mac"), "auto"), ("Italiano", "it"), ("English", "en")] {
+            let l = item(name, #selector(setLanguage(_:)))
+            l.representedObject = code
+            l.state = Settings.language == code ? .on : .off
+            langSub.addItem(l)
+        }
+        langItem.submenu = langSub
+        let login = item(T("Avvia all'accesso", "Open at login"), #selector(toggleLogin))
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         menu.addItem(login)
-        menu.addItem(item("Apri il diario (log)", #selector(openLog)))
+        menu.addItem(langItem)
+        menu.addItem(item(T("Apri il diario (log)", "Open the log"), #selector(openLog)))
         menu.addItem(.separator())
-        menu.addItem(item("Esci da SecretBlox", #selector(quit), key: "q"))
+        menu.addItem(item(T("Esci da SecretBlox", "Quit SecretBlox"), #selector(quit), key: "q"))
     }
 
     func menuWillOpen(_ menu: NSMenu) {
@@ -540,6 +566,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, SCStre
     }
 
     @objc func toggleLogin() { setLogin(SMAppService.mainApp.status != .enabled) }
+
+    @objc func setLanguage(_ sender: NSMenuItem) {
+        Settings.language = (sender.representedObject as? String) ?? "auto"
+        tick()
+    }
 
     func setLogin(_ on: Bool) {
         do {
@@ -567,12 +598,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, SCStre
     func explainPermission() {
         NSApp.activate(ignoringOtherApps: true)
         let a = NSAlert()
-        a.messageText = "SecretBlox ha bisogno di un permesso"
-        a.informativeText = "Per sfocare Roblox mentre ti muovi, SecretBlox deve poter vedere la finestra del gioco. " +
+        a.messageText = T("SecretBlox ha bisogno di un permesso", "SecretBlox needs a permission")
+        a.informativeText = T(
+            "Per sfocare Roblox mentre ti muovi, SecretBlox deve poter vedere la finestra del gioco. " +
             "Non registra e non invia niente.\n\nIn Impostazioni di Sistema → Privacy e sicurezza → Registrazione schermo " +
-            "(o \"Registrazione schermo e audio di sistema\") attiva SecretBlox. Se il Mac te lo chiede, esci e riapri SecretBlox."
-        a.addButton(withTitle: "Apri Impostazioni")
-        a.addButton(withTitle: "Più tardi")
+            "(o \"Registrazione schermo e audio di sistema\") attiva SecretBlox. Se il Mac te lo chiede, esci e riapri SecretBlox.",
+            "To blur Roblox while you move, SecretBlox has to see the game's window. It records and sends nothing.\n\n" +
+            "In System Settings → Privacy & Security → Screen Recording (or \"Screen & System Audio Recording\") " +
+            "turn on SecretBlox. If the Mac asks, quit and reopen SecretBlox.")
+        a.addButton(withTitle: T("Apri Impostazioni", "Open Settings"))
+        a.addButton(withTitle: T("Più tardi", "Later"))
         if a.runModal() == .alertFirstButtonReturn { openPermission() }
     }
 
@@ -585,12 +620,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, SCStre
         if !Settings.enabled || !isRoblox {
             hideOverlay()
             if stream != nil && Date().timeIntervalSince(lastActive) > 60 { stopStream() }
-            statusText = Settings.enabled ? "In attesa di Roblox" : "Motion blur spento"
+            statusText = Settings.enabled ? T("In attesa di Roblox", "Waiting for Roblox") : T("Motion blur spento", "Motion blur off")
             return
         }
         if !permissionOK {
             permissionOK = CGPreflightScreenCaptureAccess()
-            if !permissionOK { statusText = "Serve il permesso Registrazione schermo"; return }
+            if !permissionOK { statusText = T("Serve il permesso Registrazione schermo", "Screen Recording permission needed"); return }
         }
         lastActive = Date()
         guard let pid = front?.processIdentifier, let found = robloxWindow(pid: pid) else {
@@ -613,7 +648,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, SCStre
         }
         if size != streamSize { updateStreamSize(size) }
         if !starting { showOverlay() }
-        statusText = "Motion blur attivo su Roblox"
+        statusText = T("Motion blur attivo su Roblox", "Motion blur active on Roblox")
     }
 
     func robloxWindow(pid: pid_t) -> (CGWindowID, CGRect)? {

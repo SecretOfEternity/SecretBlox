@@ -1,0 +1,4 @@
+{
+  global: vkNegotiateLoaderLayerInterfaceVersion; SecretBlox_GetInstanceProcAddr; SecretBlox_GetDeviceProcAddr;
+  local: *;
+};

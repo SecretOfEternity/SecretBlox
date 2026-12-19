@@ -1,0 +1,13 @@
+layout(set = 0, binding = 4, rgba16f) uniform writeonly image2D outImg;
+void main() {
+    ivec2 p = Pix();
+    if (Outside(p)) return;
+    vec2 best = LoadM(p);
+    float bl = dot(best, best);
+    for (int j = 0; j < 9; j++) {
+        vec2 v = LoadM(p + ivec2(j % 3 - 1, j / 3 - 1));
+        float l = dot(v, v);
+        if (l > bl * 1.5) { best = v; bl = l; }
+    }
+    imageStore(outImg, p, vec4(best, 0.0, 0.0));
+}

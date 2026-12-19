@@ -1,76 +1,77 @@
 SecretBlox per Linux
 ====================
-Motion blur in gioco e ottimizzazione automatica per Roblox con Sober, su KDE Plasma.
+Motion blur in gioco e ottimizzazione automatica per Roblox con Sober.
+(English: see README.txt)
 
 COSA SERVE
-- KDE Plasma 5.27 o 6, con la sessione Wayland (quella predefinita su Plasma 6)
-- Sober installato da Flathub (org.vinegarhq.Sober)
-- Una distribuzione del 2021 o più recente (Fedora, Kubuntu, Arch, CachyOS, openSUSE, Debian 12...)
+- Sober installato da Flathub (org.vinegarhq.Sober), con Vulkan (è l'impostazione normale)
+- Una distribuzione del 2021 o più recente (CachyOS, Arch, Fedora, Kubuntu, Mint, openSUSE, Debian 12...)
+- Qualsiasi desktop: KDE Plasma, GNOME e gli altri vanno bene
 
 
 INSTALLAZIONE (una volta sola)
 1. Estrai la cartella SecretBlox-Linux dove vuoi, per esempio in Scaricati.
-2. Apri un terminale (Konsole) dentro quella cartella: in Dolphin, tasto destro
-   sullo spazio vuoto -> "Apri terminale qui".
+2. Apri un terminale dentro quella cartella (in Dolphin: tasto destro sullo spazio
+   vuoto -> "Apri terminale qui").
 3. Scrivi:   sh install.sh
    e premi Invio. Non serve la password: si installa solo per il tuo utente.
+4. Se Sober è aperto, chiudilo e riaprilo.
 
-Da quel momento SecretBlox parte da solo a ogni accesso e non devi più toccarlo.
+Fatto. Il motion blur lavora DENTRO Sober: ogni fotogramma viene sfocato prima di
+arrivare allo schermo, quindi niente ritardo, niente finestre sopra il gioco e
+niente permessi da dare. SecretBlox riparte da solo a ogni accesso.
 Se il programma già pronto non parte sulla tua distribuzione, install.sh prova a
 compilarlo da solo; se mancano dei pacchetti, li trovi elencati in sorgente/build.sh.
 
 
-LA PRIMA VOLTA CHE APRI SOBER
-KDE ti chiede quale finestra condividere (serve per leggere l'immagine del gioco e
-sfocarla mentre ti muovi; non registra e non invia niente).
-- Scegli la finestra di Sober.
-- Spunta l'opzione per ricordare la scelta ("Consenti il ripristino" o simile),
-  così non te lo chiede più.
-- Premi Condividi.
-Se premi Annulla per sbaglio, chiudi e riapri Sober e te lo richiede.
-
-
 COME SI USA
 Nel menu delle applicazioni c'è "SecretBlox":
-- clic                  = accende o spegne il motion blur
+- clic                    = accende o spegne il motion blur (anche a gioco aperto)
 - tasto destro sull'icona = profili, ripristino, "Cosa sta facendo SecretBlox" e disinstallazione
 Ogni comando ti risponde con una notifica.
 
-Scorciatoia da tastiera (consigliata):
+Scorciatoia da tastiera (consigliata, su KDE):
 Impostazioni di sistema -> Tastiera -> Scorciatoie -> "Aggiungi nuovo" ->
 "Applicazione" -> scegli SecretBlox -> assegna per esempio Meta+B.
 
 Dal terminale funziona anche:
   secretblox --toggle        accende/spegne il motion blur
-  secretblox --amount 150    lunghezza della scia (da 25 a 400, normale 100)
+  secretblox --amount 150    lunghezza della scia (da 25 a 400, normale 200)
   secretblox --profile max   qualità massima      (anche: balanced, performance, auto, none)
   secretblox --status        cosa sta facendo
   secretblox --restore       rimette le FastFlag originali di Sober
+  secretblox --language en   testi in inglese     (it = italiano, auto = come il sistema)
 (se il terminale non trova il comando, usa ~/.local/bin/secretblox)
 
 
 L'OTTIMIZZAZIONE DI SOBER
 SecretBlox guarda la scheda video e sceglie da solo il profilo (Automatico):
-- Qualità massima      per schede video potenti
-- Bilanciato           per quelle medie
-- Prestazioni massime  per PC deboli e portatili: texture e ombre più leggere, FPS alti
+- Qualità massima      per schede video potenti: texture al massimo, senza
+                       toccare le cose che costano FPS
+- Bilanciato           per quelle medie: niente MSAA forzato, distanze di dettaglio medie
+- Prestazioni massime  per PC deboli e portatili: grafica bassa e stabile, FPS alti
 Usa solo FastFlag permesse da Roblox, quindi non rischi ban, e non tocca le altre
 flag che hai già messo in Sober. Prima di cambiare qualcosa fa una copia di
 config.json (config.json.secretblox.bak). Il profilo vale dal prossimo avvio di
-Sober. "Non modificare Roblox" (--profile none) lascia stare Sober del tutto.
-Per i FPS: in Sober lascia il limite di FPS alto o sbloccato.
+Sober. "Non modificare Sober" (--profile none) lascia stare Sober del tutto.
+Nota: su un PC potente che già va al massimo, gli FPS non salgono: Roblox ha
+bloccato nel 2025 le flag che sbloccavano più FPS. Per più FPS scegli
+"Prestazioni massime" (la grafica diventa più semplice).
 
 
 DISINSTALLAZIONE
 Menu delle applicazioni -> tasto destro su SecretBlox -> "Disinstalla SecretBlox",
 oppure dal terminale:  sh ~/.local/share/secretblox/uninstall.sh
-Rimette anche le FastFlag originali di Sober.
+Rimette anche le FastFlag originali di Sober. Poi riapri Sober.
 
 
 SE QUALCOSA NON VA
-- Nessun motion blur: controlla di essere nella sessione Wayland di Plasma e di
-  aver scelto la finestra di Sober al primo avvio. Prova "secretblox --status".
-- La finestra di scelta non compare più e il blur non va: cancella il file
-  ~/.config/secretblox/portal-token e riapri Sober.
-- Il diario del programma è in ~/.config/secretblox/secretblox.log
-  (mandalo a chi ti ha dato SecretBlox se c'è un problema).
+- "secretblox --status" dice cosa succede.
+- Niente motion blur e Sober usa OpenGL ("use_opengl": true nella configurazione
+  di Sober): il blur funziona con Vulkan. Togli quella riga, oppure usa la vecchia
+  modalità a finestra sovrapposta (solo KDE Plasma):  secretblox --mode overlay
+  (per tornare:  secretblox --mode vulkan)
+- Il diario del motion blur è in
+  ~/.var/app/org.vinegarhq.Sober/data/secretblox/layer.log
+  e quello del programma in ~/.config/secretblox/secretblox.log
+  (mandali a chi ti ha dato SecretBlox se c'è un problema).
