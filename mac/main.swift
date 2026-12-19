@@ -905,16 +905,21 @@ func selfTest() -> Int32 {
     print("SELFTEST: moving blocks with the right vector \(good)/\(total), still HUD blocks \(still)/\(stillTotal)")
     if movingOK < 0.8 { print("SELFTEST FAILED: motion vectors are wrong"); return 1 }
 
-    // Rain: thin white streaks in new places every frame, over the moving scene. They must stay sharp (nothing drawn
+    // Rain: short white streaks in new places every frame, over the moving scene. They must stay sharp (nothing drawn
     // over them) while the scene around them gets blurred.
-    func rainX(_ frame: Int) -> [Int] { (0..<24).map { (($0 * 7919 + frame * 104729) % (w - 20)) + 10 } }
+    func rainDrops(_ frame: Int) -> [(Int, Int)] {
+        (0..<90).map { k in
+            let a = k * 7919 + frame * 104729, b = k * 6271 + frame * 92821
+            return (a % (w - 40) + 20, b % (h - 140) + 40)
+        }
+    }
     func makeRainFrame(_ offset: Int, _ frame: Int) -> CVPixelBuffer? {
         guard let p = makeFrame(offset, dim: true) else { return nil }   // a scene darker than the rain, like real rain
         CVPixelBufferLockBaseAddress(p, [])
         let base = CVPixelBufferGetBaseAddress(p)!.assumingMemoryBound(to: UInt8.self)
         let stride = CVPixelBufferGetBytesPerRow(p)
-        for x in rainX(frame) {
-            for y in 20..<(h - 60) { let o = y * stride + x * 4; base[o] = 255; base[o + 1] = 255; base[o + 2] = 255 }
+        for (x, y0) in rainDrops(frame) {
+            for y in y0..<(y0 + 18) { let o = y * stride + x * 4; base[o] = 255; base[o + 1] = 255; base[o + 2] = 255 }
         }
         CVPixelBufferUnlockBaseAddress(p, [])
         return p
@@ -939,13 +944,19 @@ func selfTest() -> Int32 {
     cb2.commit()
     cb2.waitUntilCompleted()
     let op = ob.contents().assumingMemoryBound(to: UInt8.self)
-    let drops = Set(rainX(3))
+    var isRain = [Bool](repeating: false, count: w * h), nearRain = [Bool](repeating: false, count: w * h)
+    for (x, y0) in rainDrops(3) {
+        for y in y0..<(y0 + 18) {
+            isRain[y * w + x] = true
+            for dx in -12...12 where x + dx >= 0 && x + dx < w { nearRain[y * w + x + dx] = true }
+        }
+    }
     var rainA = 0.0, rainN = 0, sceneA = 0.0, sceneN = 0
     for y in 40..<(h - 80) {
         for x in 16..<(w - 16) {
             let alpha = Double(op[y * obpr + x * 4 + 3]) / 255
-            if drops.contains(x) { rainA += alpha; rainN += 1 }
-            else if !drops.contains(where: { abs($0 - x) < 12 }) { sceneA += alpha; sceneN += 1 }
+            if isRain[y * w + x] { rainA += alpha; rainN += 1 }
+            else if !nearRain[y * w + x] { sceneA += alpha; sceneN += 1 }
         }
     }
     rainA /= Double(max(rainN, 1)); sceneA /= Double(max(sceneN, 1))
