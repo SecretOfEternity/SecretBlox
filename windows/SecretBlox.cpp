@@ -440,17 +440,27 @@ float2 Dilate(float4 pos : SV_Position) : SV_Target {
 
 float IGN(float2 p) { return frac(52.9829189 * frac(dot(p, float2(0.06711056, 0.00583715)))); }
 
+// How well colour c at uv matches where the motion says it came from in the previous frame (1 = it followed).
+float Follows(float3 c, float2 uv, float2 back) {
+    float e = length(c - t1.SampleLevel(sLin, uv - back, 0).rgb);
+    return 1.0 - smoothstep(0.07, 0.18, e);
+}
+
 // t0 = this frame (full size), t1 = previous frame, t2 = motion (1/4 size, in 1/4-size texels)
 // Draws only where the picture moves, premultiplied: elsewhere the live game shows through.
+// Only pixels that really followed the estimated motion are blurred, and only such pixels are blended in: things that
+// move on their own (rain, particles, effects drawn over the scene) stay sharp and are not smeared into the scene.
 float4 Composite(float4 pos : SV_Position) : SV_Target {
     float2 inv = 1.0 / dstSize;
     float2 uv = pos.xy * inv;
-    float2 v = t2.SampleLevel(sLin, uv, 0).xy * 4.0 * amount;
+    float2 vf = t2.SampleLevel(sLin, uv, 0).xy * 4.0;   // this frame's motion, in pixels
+    float2 v = vf * amount;
     float len = length(v);
     if (len > maxLen) { v *= maxLen / len; len = maxLen; }
     if (len < 1.0) return float4(0, 0, 0, 0);
     int2 ip = int2(pos.xy);
-    float3 d = abs(t0.Load(int3(ip, 0)).rgb - t1.Load(int3(ip, 0)).rgb);
+    float3 c0 = t0.Load(int3(ip, 0)).rgb;
+    float3 d = abs(c0 - t1.Load(int3(ip, 0)).rgb);
     d = max(d, abs(t0.Load(int3(ip + int2(2, 0), 0)).rgb - t1.Load(int3(ip + int2(2, 0), 0)).rgb));
     d = max(d, abs(t0.Load(int3(ip - int2(2, 0), 0)).rgb - t1.Load(int3(ip - int2(2, 0), 0)).rgb));
     d = max(d, abs(t0.Load(int3(ip + int2(0, 2), 0)).rgb - t1.Load(int3(ip + int2(0, 2), 0)).rgb));
@@ -458,15 +468,30 @@ float4 Composite(float4 pos : SV_Position) : SV_Target {
     float moving = saturate(max(d.r, max(d.g, d.b)) * 25.0 - 0.1);   // the HUD and still things: 0
     float a = saturate((len - 1.0) * 0.5) * moving;
     if (a < 0.004) return float4(0, 0, 0, 0);
-    int n = clamp((int)ceil(len * 0.5), 4, 48);
+    // this pixel: did it come from where the motion says? (best of 5 nearby positions: tolerates small errors)
+    float2 back = vf * inv;
+    float f = Follows(c0, uv, back);
+    f = max(f, Follows(c0, uv, back + float2(inv.x, 0)));
+    f = max(f, Follows(c0, uv, back - float2(inv.x, 0)));
+    f = max(f, Follows(c0, uv, back + float2(0, inv.y)));
+    f = max(f, Follows(c0, uv, back - float2(0, inv.y)));
+    a *= f;
+    if (a < 0.004) return float4(0, 0, 0, 0);
+    int n = clamp((int)ceil(len * 0.6), 6, 40);
     float jit = IGN(pos.xy + seed);
     float3 acc = float3(0, 0, 0);
+    float wsum = 0;
     [loop] for (int i = 0; i < n; i++) {
         float t = (i + jit) / n - 0.5;   // centred on the pixel, like a shutter
-        acc += t0.SampleLevel(sLin, uv + v * t * inv, 0).rgb;
+        float2 q = uv + v * t * inv;
+        float3 c = t0.SampleLevel(sLin, q, 0).rgb;
+        float w = Follows(c, q, back) + 0.02;   // samples that moved differently (rain...) are left out
+        acc += c * w;
+        wsum += w;
     }
-    acc /= n;
-    return float4(acc * a, a);
+    a *= smoothstep(0.15, 0.5, wsum / n);   // too few samples agree: leave the pixel as it is
+    if (a < 0.004) return float4(0, 0, 0, 0);
+    return float4(acc / wsum * a, a);
 }
 )";
 
@@ -1577,7 +1602,7 @@ static void ShowSettings() {
     SendMessageW(lang, CB_ADDSTRING, 0, (LPARAM)L"Italiano");
     SendMessageW(lang, CB_ADDSTRING, 0, (LPARAM)L"English");
     SendMessageW(lang, CB_SETCURSEL, g_language, 0);
-    Ctl(L"STATIC", TR(L"SecretBlox 1.1  ·  resta attivo vicino all'orologio", L"SecretBlox 1.1  ·  stays active next to the clock"),
+    Ctl(L"STATIC", TR(L"SecretBlox 1.2  ·  resta attivo vicino all'orologio", L"SecretBlox 1.2  ·  stays active next to the clock"),
         SS_LEFT, 12, y3 + 70, 380, 20, 0);
     Ctl(L"BUTTON", TR(L"Chiudi", L"Close"), WS_TABSTOP, 448, y3 + 64, 100, 28, IDC_CLOSE);
     UpdateStatus();
@@ -1701,7 +1726,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
     QueryPerformanceFrequency(&g_freq);
     LoadSettings();
     ApplyAutostart();
-    Log("SecretBlox 1.1 start: blur_amount=%d profile=%d first_run=%d", g_amountPct, g_profile, (int)g_firstRun);
+    Log("SecretBlox 1.2 start: blur_amount=%d profile=%d first_run=%d", g_amountPct, g_profile, (int)g_firstRun);
     RetireGameMotionBlur();
     DetectHardware();
 

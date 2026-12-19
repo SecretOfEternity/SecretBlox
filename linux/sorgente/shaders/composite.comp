@@ -1,17 +1,25 @@
 layout(set = 0, binding = 4, rgba8) uniform writeonly image2D outImg;
-// t0 this frame, t1 previous frame, t2 motion (quarter size). Writes the finished picture:
+// t0 this frame, t1 previous frame, t2 motion (quarter size, pixels per frame / 4). Writes the finished picture:
 // the original, with the moving parts blurred along their motion (HUD and still parts untouched).
+// Only pixels that really followed the estimated motion are blurred, and only such pixels are blended in: things that
+// move on their own (rain, particles, effects drawn over the scene) stay sharp and are not smeared into the scene.
 float IGN(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 vec3 Diff(ivec2 q) {
     q = clamp(q, ivec2(0), ivec2(pc.srcSize) - 1);
     return abs(texelFetch(t0, q, 0).rgb - texelFetch(t1, q, 0).rgb);
+}
+// how well the colour at uv matches where the motion says it came from in the previous frame (1 = it followed)
+float Follows(vec3 c, vec2 uv, vec2 back) {
+    float e = length(c - texture(t1, uv - back).rgb);
+    return 1.0 - smoothstep(0.07, 0.18, e);
 }
 void main() {
     ivec2 p = Pix();
     if (Outside(p)) return;
     vec4 orig = texelFetch(t0, p, 0);
     vec2 uv = (vec2(p) + 0.5) / pc.srcSize;
-    vec2 v = texture(t2, uv).xy * 4.0 * pc.amount;
+    vec2 vf = texture(t2, uv).xy * 4.0;              // this frame's motion, in pixels
+    vec2 v = vf * pc.amount;
     float len = length(v);
     if (len > pc.maxLen) { v *= pc.maxLen / len; len = pc.maxLen; }
     if (len < 1.0) { imageStore(outImg, p, orig); return; }
@@ -19,13 +27,28 @@ void main() {
     float moving = clamp(max(d.r, max(d.g, d.b)) * 25.0 - 0.1, 0.0, 1.0);
     float a = clamp((len - 1.0) * 0.5, 0.0, 1.0) * moving;
     if (a < 0.004) { imageStore(outImg, p, orig); return; }
-    int n = clamp(int(ceil(len * 0.5)), 4, 48);
+    // this pixel: did it come from where the motion says? (best of 5 nearby positions: tolerates small errors)
+    vec2 back = vf / pc.srcSize, px = 1.0 / pc.srcSize;
+    float f = Follows(orig.rgb, uv, back);
+    f = max(f, Follows(orig.rgb, uv, back + vec2(px.x, 0)));
+    f = max(f, Follows(orig.rgb, uv, back - vec2(px.x, 0)));
+    f = max(f, Follows(orig.rgb, uv, back + vec2(0, px.y)));
+    f = max(f, Follows(orig.rgb, uv, back - vec2(0, px.y)));
+    a *= f;
+    if (a < 0.004) { imageStore(outImg, p, orig); return; }
+    int n = clamp(int(ceil(len * 0.6)), 6, 40);
     float jit = IGN(vec2(p) + 0.5 + pc.seed);
     vec3 acc = vec3(0.0);
+    float wsum = 0.0;
     for (int i = 0; i < n; i++) {
         float t = (float(i) + jit) / float(n) - 0.5;
-        acc += texture(t0, uv + v * t / pc.srcSize).rgb;
+        vec2 q = uv + v * t / pc.srcSize;
+        vec3 c = texture(t0, q).rgb;
+        float w = Follows(c, q, back) + 0.02;   // samples that moved differently (rain...) are left out
+        acc += c * w;
+        wsum += w;
     }
-    acc /= float(n);
-    imageStore(outImg, p, vec4(mix(orig.rgb, acc, a), orig.a));
+    vec3 blur = acc / wsum;
+    a *= smoothstep(0.15, 0.5, wsum / float(n));   // too few samples agree: leave the pixel as it is
+    imageStore(outImg, p, vec4(mix(orig.rgb, blur, a), orig.a));
 }

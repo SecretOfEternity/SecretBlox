@@ -1,0 +1,44 @@
+# Synthetic game footage for the motion blur tests: a scrolling world with a still HUD, and the same with screen-space
+# rain on top and the game's own motion blur (the case that used to look glitchy). Writes PPM frames + rain masks.
+#   python3 scenes.py OUT_DIR
+import cv2, numpy as np, os, sys
+out = sys.argv[1]
+W, H, N = 640, 360, 14
+rng = np.random.default_rng(3)
+world = np.zeros((H, 2400, 3), np.uint8)
+for y in range(H):
+    world[y, :] = (235 - y // 4, 200 - y // 5, 150) if y < 180 else (60, 110 + (y % 7), 70)
+world[180:] = cv2.add(world[180:], np.repeat(rng.integers(0, 40, (H - 180, 2400, 1), dtype=np.uint8), 3, axis=2))
+for i in range(110):
+    x = int(rng.integers(0, 2300)); w = int(rng.integers(15, 90)); h = int(rng.integers(30, 150))
+    cv2.rectangle(world, (x, 200 - h), (x + w, 200), tuple(int(v) for v in rng.integers(40, 230, 3)), -1)
+    for k in range(int(rng.integers(0, 5))):
+        wx = x + 4 + k * 12
+        if wx + 6 < x + w: cv2.rectangle(world, (wx, 200 - h + 8), (wx + 6, 200 - h + 17), (250, 250, 210), -1)
+for i in range(80):
+    cv2.circle(world, (int(rng.integers(0, 2350)), int(rng.integers(215, 345))), int(rng.integers(6, 22)),
+               tuple(int(v) for v in rng.integers(30, 200, 3)), -1, cv2.LINE_AA)
+world = cv2.GaussianBlur(world, (3, 3), 0)
+
+def scene(name, rain, gameblur, speed=10):
+    d = f"{out}/{name}"; os.makedirs(d + "/in", exist_ok=True); os.makedirs(d + "/out", exist_ok=True)
+    drops = np.stack([rng.uniform(0, W, 320), rng.uniform(0, H, 320)], 1)
+    for f in range(N):
+        x = 50 + f * speed
+        img = world[:, x:x + W].copy()
+        if gameblur: img = cv2.blur(img, (speed, 1))
+        a = np.zeros((H, W), np.float32)
+        if rain:
+            drops[:, 1] += 30; drops[:, 0] += 4
+            o = drops[:, 1] > H
+            drops[o, 1] -= H + 30; drops[o, 0] = rng.uniform(-30, W, o.sum())
+            for (dx, dy) in drops:
+                cv2.line(a, (int(dx), int(dy)), (int(dx - 3), int(dy - 20)), 0.45, 1, cv2.LINE_AA)
+            img = (img.astype(np.float32) * (1 - a[..., None]) + 235 * a[..., None]).astype(np.uint8)
+        cv2.rectangle(img, (0, 0), (W, 34), (30, 30, 40), -1)
+        cv2.putText(img, "HP 100   COINS 2531", (14, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2, cv2.LINE_AA)
+        cv2.imwrite(f"{d}/in/f{f:03d}.ppm", img)
+        cv2.imwrite(f"{d}/rain{f:03d}.png", (np.clip(a, 0, 1) * 255).astype(np.uint8))
+
+scene("pan", False, False)
+scene("rain", True, True)

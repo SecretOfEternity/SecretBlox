@@ -192,14 +192,23 @@ vertex VOut vsMain(uint vid [[vertex_id]]) {
 
 struct Uniforms { float amount; float maxLen; float2 size; };
 
-// Draws only the moving pixels, blurred along their motion; everything else stays transparent
+// How well colour c at uv matches where the motion says it came from in the previous frame (1 = it followed)
+static float Follows(texture2d<float> prev, sampler s, float3 c, float2 uv, float2 back) {
+    float e = length(c - prev.sample(s, uv - back).rgb);
+    return 1.0 - smoothstep(0.07, 0.18, e);
+}
+
+// Draws only the moving pixels, blurred along their motion; everything else stays transparent. Only pixels that
+// really followed the estimated motion are blurred and blended in: rain, particles and effects that move on their
+// own stay sharp and are not smeared into the scene.
 fragment float4 fsMain(VOut in [[stage_in]],
                        texture2d<float> cur [[texture(0)]],
                        texture2d<float> prev [[texture(1)]],
                        texture2d<float> mv [[texture(2)]],
                        constant Uniforms& u [[buffer(0)]]) {
     constexpr sampler s(coord::normalized, filter::linear, address::clamp_to_edge);
-    float2 vel = mv.sample(s, in.uv).xy * 4.0 * u.amount;
+    float2 vf = mv.sample(s, in.uv).xy * 4.0;   // this frame's motion, in pixels
+    float2 vel = vf * u.amount;
     float len = length(vel);
     if (len < 0.75) return float4(0);
     if (len > u.maxLen) { vel *= u.maxLen / len; len = u.maxLen; }
@@ -211,14 +220,29 @@ fragment float4 fsMain(VOut in [[stage_in]],
     }
     float a = smoothstep(0.015, 0.06, mask) * smoothstep(0.75, 2.5, len);
     if (a <= 0.001) return float4(0);
-    const int N = 14;
+    float3 c0 = cur.sample(s, in.uv).rgb;
+    float2 back = vf / u.size, px = 1.0 / u.size;
+    float f = Follows(prev, s, c0, in.uv, back);
+    f = max(f, Follows(prev, s, c0, in.uv, back + float2(px.x, 0)));
+    f = max(f, Follows(prev, s, c0, in.uv, back - float2(px.x, 0)));
+    f = max(f, Follows(prev, s, c0, in.uv, back + float2(0, px.y)));
+    f = max(f, Follows(prev, s, c0, in.uv, back - float2(0, px.y)));
+    a *= f;
+    if (a <= 0.001) return float4(0);
+    const int N = 16;
     float3 acc = float3(0);
+    float wsum = 0;
     for (int i = 0; i < N; i++) {
         float t = float(i) / float(N - 1) - 0.5;
-        acc += cur.sample(s, in.uv - dir * t).rgb;
+        float2 q = in.uv - dir * t;
+        float3 c = cur.sample(s, q).rgb;
+        float w = Follows(prev, s, c, q, back) + 0.02;
+        acc += c * w;
+        wsum += w;
     }
-    acc /= float(N);
-    return float4(acc * a, a);
+    a *= smoothstep(0.15, 0.5, wsum / float(N));
+    if (a <= 0.001) return float4(0);
+    return float4(acc / wsum * a, a);
 }
 """
 
@@ -247,6 +271,7 @@ final class Renderer {
     var texW = 0
     var texH = 0
     var hasPrev = false
+    var testTarget: MTLTexture?   // self test: draw here instead of on screen
     var frames = 0
     var lastReport = Date()
 
@@ -334,9 +359,10 @@ final class Renderer {
             enc.endEncoding()
         }
 
-        if hasPrev, let drawable = layer.nextDrawable() {
+        let drawable = testTarget == nil && hasPrev ? layer.nextDrawable() : nil
+        if hasPrev, let target = testTarget ?? drawable?.texture {
             let rp = MTLRenderPassDescriptor()
-            rp.colorAttachments[0].texture = drawable.texture
+            rp.colorAttachments[0].texture = target
             rp.colorAttachments[0].loadAction = .clear
             rp.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
             rp.colorAttachments[0].storeAction = .store
@@ -352,7 +378,7 @@ final class Renderer {
                 re.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
                 re.endEncoding()
             }
-            cb.present(drawable)
+            if let drawable = drawable { cb.present(drawable) }
         }
 
         if let bl = cb.makeBlitCommandEncoder() {
@@ -451,7 +477,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, SCStre
     }
 
     func applicationDidFinishLaunching(_ note: Notification) {
-        log("SecretBlox 1.1 started (macOS \(ProcessInfo.processInfo.operatingSystemVersionString))")
+        log("SecretBlox 1.2 started (macOS \(ProcessInfo.processInfo.operatingSystemVersionString))")
         renderer = Renderer()
         if renderer == nil { statusText = T("Errore: Metal non disponibile", "Error: Metal not available") }
 
@@ -878,6 +904,54 @@ func selfTest() -> Int32 {
     let movingOK = Double(good) / Double(max(total, 1))
     print("SELFTEST: moving blocks with the right vector \(good)/\(total), still HUD blocks \(still)/\(stillTotal)")
     if movingOK < 0.8 { print("SELFTEST FAILED: motion vectors are wrong"); return 1 }
+
+    // Rain: thin white streaks in new places every frame, over the moving scene. They must stay sharp (nothing drawn
+    // over them) while the scene around them gets blurred.
+    func rainX(_ frame: Int) -> [Int] { (0..<24).map { (($0 * 7919 + frame * 104729) % (w - 20)) + 10 } }
+    func makeRainFrame(_ offset: Int, _ frame: Int) -> CVPixelBuffer? {
+        guard let p = makeFrame(offset) else { return nil }
+        CVPixelBufferLockBaseAddress(p, [])
+        let base = CVPixelBufferGetBaseAddress(p)!.assumingMemoryBound(to: UInt8.self)
+        let stride = CVPixelBufferGetBytesPerRow(p)
+        for x in rainX(frame) {
+            for y in 20..<(h - 60) { let o = y * stride + x * 4; base[o] = 255; base[o + 1] = 255; base[o + 2] = 255 }
+        }
+        CVPixelBufferUnlockBaseAddress(p, [])
+        return p
+    }
+    let td = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
+    td.usage = [.renderTarget, .shaderRead]
+    td.storageMode = .private
+    guard let target = r.device.makeTexture(descriptor: td) else { return 1 }
+    r.testTarget = target
+    r.reset()
+    for f in 0..<4 {
+        guard let p = makeRainFrame(f * shift, f) else { return 1 }
+        r.process(p, layer: layer, amountPct: 100)
+    }
+    let obpr = w * 4
+    guard let ob = r.device.makeBuffer(length: obpr * h, options: .storageModeShared),
+          let cb2 = r.queue.makeCommandBuffer(), let bl2 = cb2.makeBlitCommandEncoder() else { return 1 }
+    bl2.copy(from: target, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
+             sourceSize: MTLSize(width: w, height: h, depth: 1), to: ob, destinationOffset: 0,
+             destinationBytesPerRow: obpr, destinationBytesPerImage: obpr * h)
+    bl2.endEncoding()
+    cb2.commit()
+    cb2.waitUntilCompleted()
+    let op = ob.contents().assumingMemoryBound(to: UInt8.self)
+    let drops = Set(rainX(3))
+    var rainA = 0.0, rainN = 0, sceneA = 0.0, sceneN = 0
+    for y in 40..<(h - 80) {
+        for x in 16..<(w - 16) {
+            let alpha = Double(op[y * obpr + x * 4 + 3]) / 255
+            if drops.contains(x) { rainA += alpha; rainN += 1 }
+            else if !drops.contains(where: { abs($0 - x) < 12 }) { sceneA += alpha; sceneN += 1 }
+        }
+    }
+    rainA /= Double(max(rainN, 1)); sceneA /= Double(max(sceneN, 1))
+    print(String(format: "SELFTEST: rain covered %.2f (must stay near 0), moving scene blurred %.2f", rainA, sceneA))
+    if rainA > 0.15 { print("SELFTEST FAILED: the rain gets smeared"); return 1 }
+    if sceneA < 0.3 { print("SELFTEST FAILED: the moving scene is not blurred"); return 1 }
     print("SELFTEST PASSED")
     return 0
 }

@@ -19,7 +19,7 @@
 
 ## Cosa fa
 
-- **Motion blur in gioco**: quando ti muovi o giri la telecamera, quello che si muove viene sfocato nella sua direzione di movimento. HUD, chat e tutto ciò che sta fermo restano nitidi. Si accende da solo quando giochi.
+- **Motion blur in gioco**: quando ti muovi o giri la telecamera, quello che si muove viene sfocato nella sua direzione di movimento. HUD, chat e tutto ciò che sta fermo restano nitidi, e anche pioggia, particelle ed effetti che si muovono per conto loro. Si accende da solo quando giochi.
 - **Ottimizzazione di Roblox** (Windows e Linux): guarda il tuo PC e sceglie il profilo giusto, da *Qualità massima* (texture più nitide, senza perdere FPS) a *Prestazioni massime* per i PC deboli. Usa solo FastFlag permesse da Roblox, quindi non rischi ban, e prima di cambiare qualcosa fa sempre una copia. Con "Ripristina originali" torna tutto com'era.
 - **Italiano e inglese**: segue la lingua del sistema, e la puoi cambiare nelle impostazioni.
 

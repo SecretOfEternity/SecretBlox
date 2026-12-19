@@ -3,7 +3,7 @@
 # way Sober loads it (implicit layer in XDG_DATA_HOME); frame 40 is saved before and after the blur and compared.
 # Needs: weston, vulkan-tools (vkcube-wayland), mesa-vulkan-drivers (lavapipe), python3.
 set -e
-SRC=$(cd "$(dirname "$0")" && pwd)
+SRC=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
 export XDG_RUNTIME_DIR="$T/run" XDG_DATA_HOME="$T/data"
 mkdir -p "$XDG_RUNTIME_DIR" "$XDG_DATA_HOME/vulkan/implicit_layer.d" "$XDG_DATA_HOME/secretblox"

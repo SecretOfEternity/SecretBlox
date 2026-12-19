@@ -32,7 +32,7 @@ jobs:
       - name: Tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y g++ pkg-config libpipewire-0.3-dev libspa-0.2-dev libwayland-dev libwayland-bin libegl-dev libgl-dev libopengl-dev libglib2.0-dev libvulkan-dev glslang-tools weston vulkan-tools mesa-vulkan-drivers
+          sudo apt-get install -y g++ pkg-config libpipewire-0.3-dev libspa-0.2-dev libwayland-dev libwayland-bin libegl-dev libgl-dev libopengl-dev libglib2.0-dev libvulkan-dev glslang-tools weston vulkan-tools mesa-vulkan-drivers python3-opencv
       - name: Shaders match their sources
         run: |
           sh linux/sorgente/shaders/make.sh
@@ -43,14 +43,16 @@ jobs:
           strip linux/sorgente/secretblox linux/sorgente/libsecretblox_vk.so
           objdump -T linux/sorgente/secretblox linux/sorgente/libsecretblox_vk.so | grep -oE "GLIBC_[0-9.]+" | sort -V | tail -1
       - name: Test the Vulkan layer (weston headless + vkcube on lavapipe)
-        run: sh linux/sorgente/test-layer.sh
+        run: sh linux/sorgente/tests/test-layer.sh
+      - name: Test rain and the game's own motion blur (must not be smeared)
+        run: sh linux/sorgente/tests/test-rain.sh
       - name: Package
         run: |
           mkdir -p out/SecretBlox-Linux
           cp -r linux/. out/SecretBlox-Linux/
           rm -rf out/SecretBlox-Linux/sorgente/build out/SecretBlox-Linux/sorgente/secretblox out/SecretBlox-Linux/sorgente/libsecretblox_vk.so
           cp linux/sorgente/secretblox linux/sorgente/libsecretblox_vk.so out/SecretBlox-Linux/
-          chmod +x out/SecretBlox-Linux/secretblox out/SecretBlox-Linux/*.sh out/SecretBlox-Linux/sorgente/*.sh
+          chmod +x out/SecretBlox-Linux/secretblox out/SecretBlox-Linux/*.sh out/SecretBlox-Linux/sorgente/*.sh out/SecretBlox-Linux/sorgente/tests/*.sh
           cd out && zip -qr ../SecretBlox-Linux.zip SecretBlox-Linux
       - uses: actions/upload-artifact@v4
         with:

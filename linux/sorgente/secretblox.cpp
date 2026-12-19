@@ -56,7 +56,7 @@
 #include "proto/xdg-shell-client.h"
 #include "pwcap.h"
 
-#define VERSION "1.0"
+#define VERSION "1.2"
 #define BUS_NAME "io.github.secretblox"
 
 // ---------------------------------------------------------------- settings, log
@@ -746,17 +746,24 @@ R"(void main() {
     outColor = vec4(best, 0.0, 0.0);
 })",
 // 9 Composite: t0 this frame, t1 previous frame, t2 motion. Drawn into the window's rectangle of the overlay
-// (vpOrigin: its corner in framebuffer pixels, dstSize: its size); premultiplied; only where the picture moves.
+// (vpOrigin: its corner in framebuffer pixels, dstSize: its size); premultiplied; only where the picture moves, and only
+// pixels that really followed the motion (rain, particles and effects that move on their own stay sharp).
 R"(float IGN(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+float Follows(vec3 c, vec2 uv, vec2 back) {
+    float e = length(c - texture(t1, uv - back).rgb);
+    return 1.0 - smoothstep(0.07, 0.18, e);
+}
 void main() {
     vec2 local = gl_FragCoord.xy - vpOrigin;
     vec2 uv = vec2(local.x, dstSize.y - local.y) / dstSize;    // picture space: y down
-    vec2 v = texture(t2, uv).xy * 4.0 * amount;                // in picture pixels
+    vec2 vf = texture(t2, uv).xy * 4.0;                        // this frame's motion, in picture pixels
+    vec2 v = vf * amount;
     float len = length(v);
     if (len > maxLen) { v *= maxLen / len; len = maxLen; }
     if (len < 1.0) { outColor = vec4(0.0); return; }
     ivec2 ip = ivec2(uv * srcSize);
-    vec3 d = abs(texelFetch(t0, ip, 0).rgb - texelFetch(t1, ip, 0).rgb);
+    vec3 c0 = texelFetch(t0, ip, 0).rgb;
+    vec3 d = abs(c0 - texelFetch(t1, ip, 0).rgb);
     d = max(d, abs(texelFetch(t0, ip + ivec2(2, 0), 0).rgb - texelFetch(t1, ip + ivec2(2, 0), 0).rgb));
     d = max(d, abs(texelFetch(t0, ip - ivec2(2, 0), 0).rgb - texelFetch(t1, ip - ivec2(2, 0), 0).rgb));
     d = max(d, abs(texelFetch(t0, ip + ivec2(0, 2), 0).rgb - texelFetch(t1, ip + ivec2(0, 2), 0).rgb));
@@ -764,15 +771,29 @@ void main() {
     float moving = clamp(max(d.r, max(d.g, d.b)) * 25.0 - 0.1, 0.0, 1.0);
     float a = clamp((len - 1.0) * 0.5, 0.0, 1.0) * moving;
     if (a < 0.004) { outColor = vec4(0.0); return; }
-    int n = clamp(int(ceil(len * 0.5)), 4, 48);
+    vec2 back = vf / srcSize, px = 1.0 / srcSize;
+    float f = Follows(c0, uv, back);
+    f = max(f, Follows(c0, uv, back + vec2(px.x, 0)));
+    f = max(f, Follows(c0, uv, back - vec2(px.x, 0)));
+    f = max(f, Follows(c0, uv, back + vec2(0, px.y)));
+    f = max(f, Follows(c0, uv, back - vec2(0, px.y)));
+    a *= f;
+    if (a < 0.004) { outColor = vec4(0.0); return; }
+    int n = clamp(int(ceil(len * 0.6)), 6, 40);
     float jit = IGN(gl_FragCoord.xy + seed);
     vec3 acc = vec3(0.0);
+    float wsum = 0.0;
     for (int i = 0; i < n; i++) {
         float t = (float(i) + jit) / float(n) - 0.5;
-        acc += texture(t0, uv + v * t / srcSize).rgb;
+        vec2 q = uv + v * t / srcSize;
+        vec3 c = texture(t0, q).rgb;
+        float w = Follows(c, q, back) + 0.02;
+        acc += c * w;
+        wsum += w;
     }
-    acc /= float(n);
-    outColor = vec4(acc * a, a);
+    a *= smoothstep(0.15, 0.5, wsum / float(n));
+    if (a < 0.004) { outColor = vec4(0.0); return; }
+    outColor = vec4(acc / wsum * a, a);
 })",
 };
 enum { P_LUMA_COLOR, P_LUMA_DOWN, P_COARSE, P_REFINE, P_FINE, P_MEDIAN, P_SMOOTH, P_STEADY, P_DILATE, P_COMPOSITE, P_COUNT };
@@ -1426,7 +1447,7 @@ static void EnsureLayer() {
         "    \"type\": \"GLOBAL\",\n"
         "    \"library_path\": \"" + so + "\",\n"
         "    \"api_version\": \"1.3.0\",\n"
-        "    \"implementation_version\": \"2\",\n"
+        "    \"implementation_version\": \"3\",\n"
         "    \"description\": \"SecretBlox motion blur for Roblox (Sober)\",\n"
         "    \"functions\": {\"vkNegotiateLoaderLayerInterfaceVersion\": \"vkNegotiateLoaderLayerInterfaceVersion\"},\n"
         "    \"disable_environment\": {\"SECRETBLOX_DISABLE\": \"1\"}\n"
