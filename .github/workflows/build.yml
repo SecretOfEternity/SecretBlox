@@ -1,0 +1,79 @@
+name: Compila SecretBlox
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Strumenti
+        run: sudo apt-get update && sudo apt-get install -y g++-mingw-w64-x86-64 nsis
+      - name: Compila programma e installer
+        run: |
+          sh windows/build.sh
+          cd windows && makensis -V2 installer.nsi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: windows/SecretBlox-Setup.exe
+
+  linux:
+    # Ubuntu 22.04: il programma compilato qui gira anche sulle distribuzioni meno recenti
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Strumenti
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++ pkg-config libpipewire-0.3-dev libwayland-dev libwayland-bin libegl-dev libgl-dev libopengl-dev libglib2.0-dev
+      - name: Compila e prepara il pacchetto
+        run: |
+          sh linux/sorgente/build.sh
+          strip linux/sorgente/secretblox
+          mkdir -p out/SecretBlox-Linux
+          cp -r linux/. out/SecretBlox-Linux/
+          rm -rf out/SecretBlox-Linux/sorgente/build out/SecretBlox-Linux/sorgente/secretblox
+          cp linux/sorgente/secretblox out/SecretBlox-Linux/secretblox
+          chmod +x out/SecretBlox-Linux/secretblox out/SecretBlox-Linux/*.sh out/SecretBlox-Linux/sorgente/build.sh
+          cd out && zip -qr ../SecretBlox-Linux.zip SecretBlox-Linux
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: SecretBlox-Linux.zip
+
+  mac:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compila SecretBlox.app
+        run: sh mac/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: mac/build/SecretBlox-Mac.zip
+
+  release:
+    needs: [windows, linux, mac]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Pubblica i download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la dist
+          gh release delete latest --cleanup-tag --yes -R "$GITHUB_REPOSITORY" || true
+          gh release create latest -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            --title "SecretBlox" \
+            --notes "Scarica il file per il tuo sistema: SecretBlox-Setup.exe (Windows), SecretBlox-Mac.zip (Mac), SecretBlox-Linux.zip (Linux con KDE Plasma). Le istruzioni sono nella pagina principale." \
+            dist/SecretBlox-Setup.exe dist/SecretBlox-Mac.zip dist/SecretBlox-Linux.zip

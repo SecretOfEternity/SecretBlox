@@ -1,0 +1,30 @@
+SecretBlox per Mac
+==================
+Motion blur in gioco per Roblox, anche quando lo apri con AppleBlox.
+Serve macOS 13 Ventura o più recente (Mac con Apple Silicon o Intel).
+
+INSTALLAZIONE
+1. Trascina SecretBlox.app nella cartella Applicazioni.
+2. Aprila con doppio clic. Il Mac dirà che non può verificare lo sviluppatore
+   (SecretBlox non è pagato ad Apple per la firma, è normale):
+   - premi Fine / OK;
+   - apri Impostazioni di Sistema -> Privacy e sicurezza;
+   - in fondo trovi "SecretBlox è stato bloccato": premi "Apri comunque" e conferma.
+   Se invece dice che l'app "è danneggiata", apri il Terminale e scrivi:
+       xattr -cr /Applications/SecretBlox.app
+   poi riaprila.
+3. SecretBlox chiede il permesso "Registrazione schermo": serve per vedere la
+   finestra di Roblox e sfocarla mentre ti muovi (non registra e non invia niente).
+   In Privacy e sicurezza -> Registrazione schermo (o "Registrazione schermo e
+   audio di sistema") attiva SecretBlox, poi esci e riapri SecretBlox se il Mac lo chiede.
+
+COME SI USA
+SecretBlox vive in alto a destra nella barra dei menu (l'icona con la S galattica)
+e parte da solo a ogni accesso. Quando Roblox è in primo piano il motion blur si
+accende da solo; HUD, chat e parti ferme restano nitide.
+Dal menu: accendi/spegni (Cmd+B col menu aperto), intensità della scia,
+avvio all'accesso, diario e uscita.
+
+PROBLEMI
+- Niente blur: controlla il permesso Registrazione schermo (vedi sopra).
+- Il diario è in ~/Library/Logs/SecretBlox.log (menu -> "Apri il diario").

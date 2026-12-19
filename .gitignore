@@ -1,0 +1,7 @@
+*.exe
+*.res
+*.o
+mac/build/
+linux/sorgente/build/
+linux/sorgente/secretblox
+linux/secretblox

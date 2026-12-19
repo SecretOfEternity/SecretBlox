@@ -1,0 +1,1771 @@
+// SecretBlox
+// Real per-pixel motion blur for Roblox, plus a Roblox optimizer that works with Froststrap, Bloxstrap, Fishstrap
+// and the plain Roblox player. Nothing is injected into Roblox and no game file is changed.
+//
+// Motion blur, every time the game shows a new frame:
+//   1. the screen is read with the Windows Desktop Duplication API (what screen recorders use);
+//   2. the motion of every part of the picture since the previous frame is estimated on the GPU (block matching on a
+//      pyramid of small grey-scale copies, coarse to fine, with sub-pixel precision, cleaned and steadied over time);
+//   3. each moving pixel is blurred along its own motion vector, and only moving pixels are drawn: everything still
+//      (the HUD, the chat, the player) stays the live, sharp game picture;
+//   4. the result is shown in a click-through window above the game, which screen capture ignores.
+//
+// Optimizer: picks a profile from the graphics card and memory (or the one chosen in the window) and writes
+//   - Roblox's allowlisted FastFlags, into the FastFlag file of each bootstrapper found (Froststrap, Bloxstrap,
+//     Fishstrap, Voidstrap) and into the plain Roblox player's ClientSettings, keeping every flag already there;
+//   - the graphics quality and the frame rate limit, into Roblox's GlobalBasicSettings_13.xml while Roblox is closed;
+//   - "high performance GPU" for Roblox in Windows' graphics settings (laptops with two GPUs).
+// Every file is backed up first (*.secretblox.bak) and "Ripristina originali" / "SecretBlox.exe /restore" puts the
+// original values back.
+//
+// Build (MinGW-w64): see build.sh
+
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <shellapi.h>
+#include <d3d11.h>
+#include <dxgi1_2.h>
+#include <dcomp.h>
+#include <math.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <limits.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <tlhelp32.h>
+#include <commctrl.h>
+#include <string>
+#include <vector>
+
+#ifndef WDA_EXCLUDEFROMCAPTURE
+#define WDA_EXCLUDEFROMCAPTURE 0x11
+#endif
+
+template <class T> static void Release(T*& p) { if (p) { p->Release(); p = nullptr; } }
+
+// ---------------------------------------------------------------- settings and log
+
+static WCHAR g_dir[MAX_PATH];        // the program's folder, with a trailing backslash
+static WCHAR g_iniPath[MAX_PATH];
+static int g_amountPct = 200;        // blur length, in % of the motion of one frame
+static int g_maxBlurPx = 120;        // longest streak
+static WCHAR g_targets[1024] = L"RobloxPlayerBeta.exe";   // ; separated
+static bool g_enabled = true;
+static bool g_autostart = true;      // start with Windows (HKCU Run)
+static bool g_debugCapture = false;  // testing: screenshots see the blur window (it then also sees itself)
+static bool g_debugDump = false;     // testing: save a few pictures of the blur while the camera moves
+static int g_profile = 0;            // optimizer: 0 automatic, 1 max quality, 2 balanced, 3 performance, 4 leave Roblox alone
+static bool g_gbsPending = false;    // quality and frame rate still to be written into Roblox's settings (when it closes)
+static bool g_firstRun = false;      // no settings file yet
+
+static void Log(const char* fmt, ...) {
+    static WCHAR path[MAX_PATH];
+    if (!path[0]) {
+        swprintf_s(path, L"%sSecretBlox.log", g_dir);
+        HANDLE f = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, 0, nullptr);   // new each start
+        if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
+    }
+    static int lines;
+    if (++lines > 3000) return;
+    char buf[640];
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    int n = snprintf(buf, sizeof(buf), "%02d:%02d:%02d.%03d ", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds);
+    va_list ap;
+    va_start(ap, fmt);
+    n += vsnprintf(buf + n, sizeof(buf) - n - 3, fmt, ap);
+    va_end(ap);
+    if (n > (int)sizeof(buf) - 3) n = sizeof(buf) - 3;
+    buf[n++] = '\r';
+    buf[n++] = '\n';
+    HANDLE f = CreateFileW(path, FILE_APPEND_DATA, FILE_SHARE_READ, nullptr, OPEN_ALWAYS, 0, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return;
+    DWORD w;
+    WriteFile(f, buf, n, &w, nullptr);
+    CloseHandle(f);
+}
+
+static int IniInt(const WCHAR* key, int def) {   // also writes the default when the key is missing
+    if ((int)GetPrivateProfileIntW(L"blur", key, INT_MIN, g_iniPath) == INT_MIN) {
+        WCHAR v[16];
+        swprintf_s(v, L"%d", def);
+        WritePrivateProfileStringW(L"blur", key, v, g_iniPath);
+    }
+    return GetPrivateProfileIntW(L"blur", key, def, g_iniPath);
+}
+
+static int Clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+static void LoadSettings() {
+    swprintf_s(g_iniPath, L"%sSecretBlox.ini", g_dir);
+    // first start: no profile chosen yet (the installer may already have written the start-with-Windows choice)
+    g_firstRun = (int)GetPrivateProfileIntW(L"blur", L"profile", -1, g_iniPath) == -1;
+    // settings of the first version, which worked differently
+    g_amountPct = Clamp(IniInt(L"blur_amount", 200), 25, 800);
+    g_maxBlurPx = Clamp(IniInt(L"max_blur_px", 120), 8, 400);
+    g_enabled = IniInt(L"enabled", 1) != 0;
+    g_autostart = IniInt(L"autostart", 1) != 0;
+    g_profile = Clamp(IniInt(L"profile", 0), 0, 4);
+    g_gbsPending = IniInt(L"gbs_pending", 0) != 0;
+    g_debugCapture = GetPrivateProfileIntW(L"blur", L"debug_capture", 0, g_iniPath) != 0;
+    g_debugDump = GetPrivateProfileIntW(L"blur", L"debug_dump", 0, g_iniPath) != 0;
+    WCHAR probe[8];
+    if (!GetPrivateProfileStringW(L"blur", L"games", L"", probe, 8, g_iniPath))
+        WritePrivateProfileStringW(L"blur", L"games", L"RobloxPlayerBeta.exe", g_iniPath);
+    GetPrivateProfileStringW(L"blur", L"games", L"RobloxPlayerBeta.exe", g_targets, ARRAYSIZE(g_targets), g_iniPath);
+}
+
+static void SaveEnabled() { WritePrivateProfileStringW(L"blur", L"enabled", g_enabled ? L"1" : L"0", g_iniPath); }
+
+static void SaveInt(const WCHAR* key, int v) {
+    WCHAR b[16];
+    swprintf_s(b, L"%d", v);
+    WritePrivateProfileStringW(L"blur", key, b, g_iniPath);
+}
+
+// Start with Windows: a value under HKCU\...\Run pointing at this program.
+static void ApplyAutostart() {
+    HKEY k;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", 0, KEY_SET_VALUE, &k))
+        return;
+    if (g_autostart) {
+        WCHAR exe[MAX_PATH], cmd[MAX_PATH + 2];
+        GetModuleFileNameW(nullptr, exe, MAX_PATH);
+        swprintf_s(cmd, L"\"%s\"", exe);
+        RegSetValueExW(k, L"SecretBlox", 0, REG_SZ, (const BYTE*)cmd, (DWORD)(wcslen(cmd) + 1) * sizeof(WCHAR));
+    } else {
+        RegDeleteValueW(k, L"SecretBlox");
+    }
+    RegCloseKey(k);
+    WritePrivateProfileStringW(L"blur", L"autostart", g_autostart ? L"1" : L"0", g_iniPath);
+}
+
+// ---------------------------------------------------------------- the game in front
+
+// Windows' graphics settings: Roblox on the high-performance GPU (matters on laptops with two; applies from the next
+// start of that Roblox version). An existing choice of the user is left alone.
+static void SetGpuPreference(const WCHAR* exe) {
+    HKEY k;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\DirectX\\UserGpuPreferences", 0, nullptr, 0,
+                        KEY_QUERY_VALUE | KEY_SET_VALUE, nullptr, &k, nullptr))
+        return;
+    if (RegQueryValueExW(k, exe, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) {
+        const WCHAR v[] = L"GpuPreference=2;";
+        RegSetValueExW(k, exe, 0, REG_SZ, (const BYTE*)v, sizeof(v));
+        Log("GPU preference set for %ls", exe);
+    }
+    RegCloseKey(k);
+}
+
+static bool IsTargetProcess(DWORD pid) {
+    HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!p) return false;
+    WCHAR path[MAX_PATH];
+    DWORD len = MAX_PATH;
+    bool ok = QueryFullProcessImageNameW(p, 0, path, &len);
+    CloseHandle(p);
+    if (!ok) return false;
+    const WCHAR* name = wcsrchr(path, L'\\');
+    name = name ? name + 1 : path;
+    if (!_wcsicmp(name, L"RobloxPlayerBeta.exe")) SetGpuPreference(path);
+    WCHAR list[1024];
+    wcscpy_s(list, g_targets);
+    WCHAR* ctx = nullptr;
+    for (WCHAR* t = wcstok_s(list, L";,", &ctx); t; t = wcstok_s(nullptr, L";,", &ctx)) {
+        while (*t == L' ') t++;
+        WCHAR* end = t + wcslen(t);
+        while (end > t && end[-1] == L' ') *--end = 0;
+        if (*t && !_wcsicmp(t, name)) return true;
+    }
+    return false;
+}
+
+// The monitor of the target game, if one is the active window.
+static HMONITOR GameMonitor() {
+    HWND fg = GetForegroundWindow();
+    if (!fg || IsIconic(fg)) return nullptr;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(fg, &pid);
+    static DWORD lastPid;
+    static bool lastResult;
+    if (pid != lastPid) { lastPid = pid; lastResult = IsTargetProcess(pid); }
+    return lastResult ? MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) : nullptr;
+}
+
+// ---------------------------------------------------------------- shaders
+
+static const char kShaders[] = R"(
+Texture2D t0 : register(t0);
+Texture2D t1 : register(t1);
+Texture2D t2 : register(t2);
+Texture2D t3 : register(t3);   // the previous frame's final motion (1/4 size)
+SamplerState sLin : register(s0);
+cbuffer C : register(b0) {
+    float2 srcSize;   // size of the pass's input picture(s)
+    float2 dstSize;   // size of what the pass draws
+    float amount;     // blur length / motion of one frame
+    float maxLen;     // longest streak, px
+    float lambda;     // block matching: cost of a vector away from the predicted one
+    float seed;       // changes every frame (noise for the blur samples)
+    float level;      // size factor of this level against the 1/4-size motion field (1, 2, 4, 8)
+    float3 pad;
+};
+
+float4 VS(uint id : SV_VertexID) : SV_Position {
+    float2 uv = float2((id << 1) & 2, id & 2);
+    return float4(uv * float2(2, -2) + float2(-1, 1), 0, 1);
+}
+
+static const float3 kLuma = float3(0.299, 0.587, 0.114);
+
+// full-size colour -> grey at 1/4 size: each texel averages a 4x4 block (four bilinear samples of 2x2)
+float LumaFromColor(float4 pos : SV_Position) : SV_Target {
+    float2 base = (pos.xy - 0.5) * 4.0;
+    float2 inv = 1.0 / srcSize;
+    float s = dot(t0.SampleLevel(sLin, (base + float2(1, 1)) * inv, 0).rgb, kLuma);
+    s += dot(t0.SampleLevel(sLin, (base + float2(3, 1)) * inv, 0).rgb, kLuma);
+    s += dot(t0.SampleLevel(sLin, (base + float2(1, 3)) * inv, 0).rgb, kLuma);
+    s += dot(t0.SampleLevel(sLin, (base + float2(3, 3)) * inv, 0).rgb, kLuma);
+    return s * 0.25;
+}
+
+// grey -> grey at half size (one bilinear sample averages 2x2)
+float LumaDown(float4 pos : SV_Position) : SV_Target {
+    return t0.SampleLevel(sLin, pos.xy * 2.0 / srcSize, 0).r;
+}
+
+float LoadL(Texture2D t, int2 p) {
+    return t.Load(int3(clamp(p, int2(0, 0), int2(srcSize) - 1), 0)).r;
+}
+
+// Block matching. Motion v means: what is at p now was at p - v in the previous frame.
+// t0 = this frame's grey picture, t1 = the previous frame's, at the same level.
+float Sad5(float c[25], int2 p, int2 d) {
+    float s = 0;
+    [unroll] for (int j = 0; j < 25; j++) s += abs(c[j] - LoadL(t1, p + int2(j % 5 - 2, j / 5 - 2) - d));
+    return s;
+}
+
+float Sad3(float c[9], int2 p, int2 d) {
+    float s = 0;
+    [unroll] for (int j = 0; j < 9; j++) s += abs(c[j] - LoadL(t1, p + int2(j % 3 - 1, j / 3 - 1) - d));
+    return s;
+}
+
+// How much detail a block has (mean distance from its average): without detail, matching only finds noise.
+float Contrast25(float c[25]) {
+    float m = 0;
+    [unroll] for (int j = 0; j < 25; j++) m += c[j];
+    m /= 25.0;
+    float s = 0;
+    [unroll] for (int k = 0; k < 25; k++) s += abs(c[k] - m);
+    return s / 25.0;
+}
+
+float Contrast9(float c[9]) {
+    float m = 0;
+    [unroll] for (int j = 0; j < 9; j++) m += c[j];
+    m /= 9.0;
+    float s = 0;
+    [unroll] for (int k = 0; k < 9; k++) s += abs(c[k] - m);
+    return s / 9.0;
+}
+
+// What the previous frame's motion says for this spot, in this level's texels (motion barely changes in 5 ms).
+int2 Temporal(int2 p) {
+    uint w, h;
+    t3.GetDimensions(w, h);
+    int2 q = clamp(int2((float2(p) + 0.5) * level), int2(0, 0), int2(w, h) - 1);
+    return int2(round(t3.Load(int3(q, 0)).xy / level));
+}
+
+// The motion found at the next coarser level (t2), doubled for this level.
+int2 Predicted(int2 p) {
+    uint w, h;
+    t2.GetDimensions(w, h);
+    int2 q = clamp(p / 2, int2(0, 0), int2(w, h) - 1);
+    return int2(round(t2.Load(int3(q, 0)).xy * 2.0));
+}
+
+int2 PredictedAt(int2 q) {   // a neighbour's prediction, for blocks on the edge of two motions
+    uint w, h;
+    t2.GetDimensions(w, h);
+    q = clamp(q, int2(0, 0), int2(w, h) - 1);
+    return int2(round(t2.Load(int3(q, 0)).xy * 2.0));
+}
+
+// coarsest level (1/32): search everything within 4 texels (= 128 screen px)
+float2 MotionCoarse(float4 pos : SV_Position) : SV_Target {
+    int2 p = int2(pos.xy);
+    float c[25];
+    [unroll] for (int j = 0; j < 25; j++) c[j] = LoadL(t0, p + int2(j % 5 - 2, j / 5 - 2));
+    float zero = Sad5(c, p, int2(0, 0));
+    float best = zero;
+    int2 bd = int2(0, 0);
+    [loop] for (int dy = -4; dy <= 4; dy++) {
+        [loop] for (int dx = -4; dx <= 4; dx++) {
+            float s = Sad5(c, p, int2(dx, dy)) + lambda * 25.0 * length(float2(dx, dy));
+            if (s < best) { best = s; bd = int2(dx, dy); }
+        }
+    }
+    int2 tc = Temporal(p);   // fast flicks can go past the search range: last frame's motion is tried too
+    float st = Sad5(c, p, tc) + lambda * 25.0 * 0.5 * length(float2(tc));
+    if (st < best) bd = tc;
+    return float2(bd);
+}
+
+// middle levels: refine the prediction from the coarser level within 2 texels
+float2 MotionRefine(float4 pos : SV_Position) : SV_Target {
+    int2 p = int2(pos.xy);
+    int2 pred = Predicted(p);
+    float c[25];
+    [unroll] for (int j = 0; j < 25; j++) c[j] = LoadL(t0, p + int2(j % 5 - 2, j / 5 - 2));
+    if (Contrast25(c) < 0.006) return float2(pred);   // flat: keep what the coarser level saw
+    float best = 1e9;
+    int2 bd = pred;
+    [loop] for (int dy = -2; dy <= 2; dy++) {
+        [loop] for (int dx = -2; dx <= 2; dx++) {
+            float s = Sad5(c, p, pred + int2(dx, dy)) + lambda * 25.0 * length(float2(dx, dy));
+            if (s < best) { best = s; bd = pred + int2(dx, dy); }
+        }
+    }
+    // the neighbours' predictions and last frame's motion, each at a small cost
+    int2 q = p / 2, off = (p & 1) * 2 - 1;   // the coarse neighbours on this texel's side
+    int2 cand[4] = {PredictedAt(q + int2(off.x, 0)), PredictedAt(q + int2(0, off.y)), PredictedAt(q + off), Temporal(p)};
+    [unroll] for (int k = 0; k < 4; k++) {
+        float s = Sad5(c, p, cand[k]) + lambda * 25.0;
+        if (s < best) { best = s; bd = cand[k]; }
+    }
+    float zero = Sad5(c, p, int2(0, 0));   // still things stay still
+    if (zero <= best + 25.0 * 0.002) bd = int2(0, 0);
+    return float2(bd);
+}
+
+// finest level (1/4): refine within 1 texel, then to a fraction of a texel (parabola through the costs)
+float2 MotionFine(float4 pos : SV_Position) : SV_Target {
+    int2 p = int2(pos.xy);
+    int2 pred = Predicted(p);
+    float c[9];
+    [unroll] for (int j = 0; j < 9; j++) c[j] = LoadL(t0, p + int2(j % 3 - 1, j / 3 - 1));
+    if (Contrast9(c) < 0.006) return float2(pred);
+    float best = 1e9;
+    int2 bd = pred;
+    [loop] for (int dy = -1; dy <= 1; dy++) {
+        [loop] for (int dx = -1; dx <= 1; dx++) {
+            float s = Sad3(c, p, pred + int2(dx, dy)) + lambda * 9.0 * length(float2(dx, dy));
+            if (s < best) { best = s; bd = pred + int2(dx, dy); }
+        }
+    }
+    int2 q = p / 2, off = (p & 1) * 2 - 1;
+    int2 cand[4] = {PredictedAt(q + int2(off.x, 0)), PredictedAt(q + int2(0, off.y)), PredictedAt(q + off), Temporal(p)};
+    [unroll] for (int k = 0; k < 4; k++) {
+        float s = Sad3(c, p, cand[k]) + lambda * 9.0;
+        if (s < best) { best = s; bd = cand[k]; }
+    }
+    float zero = Sad3(c, p, int2(0, 0));
+    float b0 = Sad3(c, p, bd);
+    if (zero <= b0 + 9.0 * 0.002) return float2(0, 0);
+    float xm = Sad3(c, p, bd + int2(-1, 0)), xp = Sad3(c, p, bd + int2(1, 0));
+    float ym = Sad3(c, p, bd + int2(0, -1)), yp = Sad3(c, p, bd + int2(0, 1));
+    float2 sub = float2(0, 0);
+    float dxn = xm - 2.0 * b0 + xp, dyn = ym - 2.0 * b0 + yp;
+    if (dxn > 1e-4) sub.x = clamp(0.5 * (xm - xp) / dxn, -0.5, 0.5);
+    if (dyn > 1e-4) sub.y = clamp(0.5 * (ym - yp) / dyn, -0.5, 0.5);
+    return float2(bd) + sub;
+}
+
+float2 Med3(float2 a, float2 b, float2 c) { return max(min(a, b), min(max(a, b), c)); }
+
+float2 LoadM(int2 p) {
+    return t0.Load(int3(clamp(p, int2(0, 0), int2(srcSize) - 1), 0)).xy;
+}
+
+// removes stray vectors: median of the 3x3 neighbourhood (median of the row medians)
+float2 Median(float4 pos : SV_Position) : SV_Target {
+    int2 p = int2(pos.xy);
+    float2 r0 = Med3(LoadM(p + int2(-1, -1)), LoadM(p + int2(0, -1)), LoadM(p + int2(1, -1)));
+    float2 r1 = Med3(LoadM(p + int2(-1, 0)), LoadM(p), LoadM(p + int2(1, 0)));
+    float2 r2 = Med3(LoadM(p + int2(-1, 1)), LoadM(p + int2(0, 1)), LoadM(p + int2(1, 1)));
+    return Med3(r0, r1, r2);
+}
+
+// smooths the field without mixing different motions: neighbours count less the more their motion differs
+float2 Smooth(float4 pos : SV_Position) : SV_Target {
+    int2 p = int2(pos.xy);
+    float2 vc = LoadM(p);
+    float2 acc = float2(0, 0);
+    float wsum = 0;
+    [unroll] for (int j = 0; j < 25; j++) {
+        int2 o = int2(j % 5 - 2, j / 5 - 2);
+        float2 v = LoadM(p + o * 2);
+        float2 dv = v - vc;
+        float w = exp(-dot(dv, dv) * 0.35 - dot(float2(o), float2(o)) * 0.1);
+        acc += v * w;
+        wsum += w;
+    }
+    return acc / wsum;
+}
+
+// steadies the field over time where it agrees with the previous frame (t1)
+float2 Steady(float4 pos : SV_Position) : SV_Target {
+    int2 p = int2(pos.xy);
+    float2 v = LoadM(p);
+    float2 vp = t1.Load(int3(p, 0)).xy;
+    float2 dv = v - vp;
+    return dot(dv, dv) < 4.0 ? lerp(vp, v, 0.6) : v;
+}
+
+// lets the blur of a moving thing spread a little past its edge, as a real shutter does: the longest vector around
+float2 Dilate(float4 pos : SV_Position) : SV_Target {
+    int2 p = int2(pos.xy);
+    float2 best = LoadM(p);
+    float bl = dot(best, best);
+    [unroll] for (int j = 0; j < 9; j++) {
+        float2 v = LoadM(p + int2(j % 3 - 1, j / 3 - 1));
+        float l = dot(v, v);
+        if (l > bl * 1.5) { best = v; bl = l; }
+    }
+    return best;
+}
+
+float IGN(float2 p) { return frac(52.9829189 * frac(dot(p, float2(0.06711056, 0.00583715)))); }
+
+// t0 = this frame (full size), t1 = previous frame, t2 = motion (1/4 size, in 1/4-size texels)
+// Draws only where the picture moves, premultiplied: elsewhere the live game shows through.
+float4 Composite(float4 pos : SV_Position) : SV_Target {
+    float2 inv = 1.0 / dstSize;
+    float2 uv = pos.xy * inv;
+    float2 v = t2.SampleLevel(sLin, uv, 0).xy * 4.0 * amount;
+    float len = length(v);
+    if (len > maxLen) { v *= maxLen / len; len = maxLen; }
+    if (len < 1.0) return float4(0, 0, 0, 0);
+    int2 ip = int2(pos.xy);
+    float3 d = abs(t0.Load(int3(ip, 0)).rgb - t1.Load(int3(ip, 0)).rgb);
+    d = max(d, abs(t0.Load(int3(ip + int2(2, 0), 0)).rgb - t1.Load(int3(ip + int2(2, 0), 0)).rgb));
+    d = max(d, abs(t0.Load(int3(ip - int2(2, 0), 0)).rgb - t1.Load(int3(ip - int2(2, 0), 0)).rgb));
+    d = max(d, abs(t0.Load(int3(ip + int2(0, 2), 0)).rgb - t1.Load(int3(ip + int2(0, 2), 0)).rgb));
+    d = max(d, abs(t0.Load(int3(ip - int2(0, 2), 0)).rgb - t1.Load(int3(ip - int2(0, 2), 0)).rgb));
+    float moving = saturate(max(d.r, max(d.g, d.b)) * 25.0 - 0.1);   // the HUD and still things: 0
+    float a = saturate((len - 1.0) * 0.5) * moving;
+    if (a < 0.004) return float4(0, 0, 0, 0);
+    int n = clamp((int)ceil(len * 0.5), 4, 48);
+    float jit = IGN(pos.xy + seed);
+    float3 acc = float3(0, 0, 0);
+    [loop] for (int i = 0; i < n; i++) {
+        float t = (i + jit) / n - 0.5;   // centred on the pixel, like a shutter
+        acc += t0.SampleLevel(sLin, uv + v * t * inv, 0).rgb;
+    }
+    acc /= n;
+    return float4(acc * a, a);
+}
+)";
+
+typedef HRESULT(WINAPI* D3DCompile_t)(LPCVOID, SIZE_T, LPCSTR, const void*, void*, LPCSTR, LPCSTR, UINT, UINT,
+                                       ID3DBlob**, ID3DBlob**);
+
+// ---------------------------------------------------------------- GPU
+
+struct Tex {
+    ID3D11Texture2D* t = nullptr;
+    ID3D11ShaderResourceView* srv = nullptr;
+    ID3D11RenderTargetView* rtv = nullptr;
+    int w = 0, h = 0;
+};
+
+#define LEVELS 4   // grey pyramid: 1/4, 1/8, 1/16, 1/32 of the screen
+
+enum { PS_LUMA_COLOR, PS_LUMA_DOWN, PS_COARSE, PS_REFINE, PS_FINE, PS_MEDIAN, PS_SMOOTH, PS_STEADY, PS_DILATE, PS_COMPOSITE,
+       PS_COUNT };
+static const char* kPsNames[PS_COUNT] = {"LumaFromColor", "LumaDown", "MotionCoarse", "MotionRefine", "MotionFine",
+                                         "Median",        "Smooth",   "Steady",       "Dilate",       "Composite"};
+
+struct Params { float srcW, srcH, dstW, dstH, amount, maxLen, lambda, seed, level, pad[3]; };
+
+struct Gpu {
+    HMONITOR monitor = nullptr;
+    int w = 0, h = 0;
+    ID3D11Device* dev = nullptr;
+    ID3D11DeviceContext* ctx = nullptr;
+    IDXGIOutputDuplication* dupl = nullptr;
+    IDXGISwapChain1* swap = nullptr;
+    IDCompositionDevice* dcomp = nullptr;
+    IDCompositionTarget* target = nullptr;
+    IDCompositionVisual* visual = nullptr;
+    ID3D11VertexShader* vs = nullptr;
+    ID3D11PixelShader* ps[PS_COUNT] = {};
+    ID3D11Buffer* cb = nullptr;
+    ID3D11SamplerState* lin = nullptr;
+    Tex cur, prev;                    // full-size colour: this frame, the previous one
+    Tex luma[2][LEVELS];              // grey pyramids, swapped each frame
+    Tex motion[LEVELS], med, smooth;  // motion at each level, cleaned, smoothed
+    Tex fin[2];                       // steadied over time: this frame's and the previous one's
+    Tex dil;                          // spread past edges, for drawing
+    int finIdx = 0;
+    int lumaIdx = 0;
+    bool havePrev = false;
+    LONGLONG lastFrame = 0;
+    unsigned frameNo = 0;
+};
+static Gpu g;
+static HWND g_overlay;
+static LARGE_INTEGER g_freq;
+
+static void FreeTex(Tex& x) { Release(x.rtv); Release(x.srv); Release(x.t); x.w = x.h = 0; }
+
+static bool MakeTex(Tex& x, int w, int h, DXGI_FORMAT f, bool rt) {
+    D3D11_TEXTURE2D_DESC d = {};
+    d.Width = w;
+    d.Height = h;
+    d.MipLevels = 1;
+    d.ArraySize = 1;
+    d.Format = f;
+    d.SampleDesc.Count = 1;
+    d.BindFlags = D3D11_BIND_SHADER_RESOURCE | (rt ? D3D11_BIND_RENDER_TARGET : 0);
+    x.w = w;
+    x.h = h;
+    if (FAILED(g.dev->CreateTexture2D(&d, nullptr, &x.t))) return false;
+    if (FAILED(g.dev->CreateShaderResourceView(x.t, nullptr, &x.srv))) return false;
+    if (rt && FAILED(g.dev->CreateRenderTargetView(x.t, nullptr, &x.rtv))) return false;
+    return true;
+}
+
+static void FreeGpu() {
+    if (g.dupl) g.dupl->ReleaseFrame();
+    Release(g.dupl);
+    Release(g.visual);
+    Release(g.target);
+    Release(g.dcomp);
+    Release(g.swap);
+    FreeTex(g.cur);
+    FreeTex(g.prev);
+    for (auto& set : g.luma)
+        for (auto& t : set) FreeTex(t);
+    for (auto& t : g.motion) FreeTex(t);
+    FreeTex(g.med);
+    FreeTex(g.smooth);
+    FreeTex(g.fin[0]);
+    FreeTex(g.fin[1]);
+    FreeTex(g.dil);
+    Release(g.lin);
+    Release(g.cb);
+    for (auto& p : g.ps) Release(p);
+    Release(g.vs);
+    Release(g.ctx);
+    Release(g.dev);
+    g.monitor = nullptr;
+    g.havePrev = false;
+}
+
+static ID3DBlob* Compile(D3DCompile_t compile, const char* entry, const char* profile) {
+    // compiled once per run (that takes about a second); every later set-up reuses the result
+    static struct { const char* entry; ID3DBlob* code; } cache[PS_COUNT + 1];
+    for (auto& c : cache)
+        if (c.entry == entry && c.code) { c.code->AddRef(); return c.code; }
+    ID3DBlob *code = nullptr, *err = nullptr;
+    HRESULT hr = compile(kShaders, sizeof(kShaders) - 1, "blur", nullptr, nullptr, entry, profile,
+                         1 << 15 /* D3DCOMPILE_OPTIMIZATION_LEVEL3 */, 0, &code, &err);
+    if (FAILED(hr))
+        Log("shader %s failed 0x%08lx: %.400s", entry, (unsigned long)hr, err ? (const char*)err->GetBufferPointer() : "");
+    Release(err);
+    if (code)
+        for (auto& c : cache)
+            if (!c.code) { c.entry = entry; c.code = code; code->AddRef(); break; }
+    return code;
+}
+
+// Sets everything up for one monitor: the GPU it is connected to, the capture, the window on top.
+static bool InitGpu(HMONITOR mon) {
+    FreeGpu();
+    IDXGIFactory1* factory = nullptr;
+    if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), (void**)&factory))) return false;
+    IDXGIAdapter1* adapter = nullptr;
+    IDXGIOutput1* output = nullptr;
+    for (UINT a = 0; !output && factory->EnumAdapters1(a, &adapter) != DXGI_ERROR_NOT_FOUND; a++) {
+        IDXGIOutput* o = nullptr;
+        for (UINT i = 0; !output && adapter->EnumOutputs(i, &o) != DXGI_ERROR_NOT_FOUND; i++) {
+            DXGI_OUTPUT_DESC od;
+            if (SUCCEEDED(o->GetDesc(&od)) && od.Monitor == mon) o->QueryInterface(__uuidof(IDXGIOutput1), (void**)&output);
+            Release(o);
+        }
+        if (!output) Release(adapter);
+    }
+    Release(factory);
+    if (!output) { Log("InitGpu: no DXGI output for this monitor"); return false; }
+
+    static D3DCompile_t compile;
+    if (!compile) {
+        HMODULE m = LoadLibraryW(L"d3dcompiler_47.dll");
+        if (m) compile = (D3DCompile_t)(void*)GetProcAddress(m, "D3DCompile");
+    }
+    bool ok = false;
+    do {
+        D3D_FEATURE_LEVEL fl = D3D_FEATURE_LEVEL_11_0;
+        HRESULT hr = D3D11CreateDevice(adapter, D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, &fl, 1,
+                                       D3D11_SDK_VERSION, &g.dev, nullptr, &g.ctx);
+        if (FAILED(hr)) { Log("InitGpu: D3D11CreateDevice failed 0x%08lx", (unsigned long)hr); break; }
+        IDXGIDevice1* dxgiDev = nullptr;
+        g.dev->QueryInterface(__uuidof(IDXGIDevice1), (void**)&dxgiDev);
+        if (!dxgiDev) break;
+        dxgiDev->SetMaximumFrameLatency(1);   // never queue frames: every one shown as soon as it is ready
+        dxgiDev->SetGPUThreadPriority(7);     // ahead of the game's work, so the blur is never late
+        hr = output->DuplicateOutput(g.dev, &g.dupl);
+        if (FAILED(hr)) { Log("InitGpu: DuplicateOutput failed 0x%08lx", (unsigned long)hr); Release(dxgiDev); break; }
+        DXGI_OUTDUPL_DESC dd;
+        g.dupl->GetDesc(&dd);
+        if (dd.Rotation != DXGI_MODE_ROTATION_IDENTITY && dd.Rotation != DXGI_MODE_ROTATION_UNSPECIFIED) {
+            Log("InitGpu: rotated monitor, not supported");
+            Release(dxgiDev);
+            break;
+        }
+        g.w = dd.ModeDesc.Width;
+        g.h = dd.ModeDesc.Height;
+        Log("InitGpu: capture %dx%d", g.w, g.h);
+
+        if (!compile) { Log("InitGpu: d3dcompiler_47.dll not found"); Release(dxgiDev); break; }
+        bool shadersOk = true;
+        ID3DBlob* b = Compile(compile, "VS", "vs_5_0");
+        if (!b || FAILED(g.dev->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g.vs))) shadersOk = false;
+        Release(b);
+        for (int i = 0; i < PS_COUNT && shadersOk; i++) {
+            b = Compile(compile, kPsNames[i], "ps_5_0");
+            if (!b || FAILED(g.dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g.ps[i])))
+                shadersOk = false;
+            Release(b);
+        }
+        if (!shadersOk) { Release(dxgiDev); break; }
+        D3D11_BUFFER_DESC bd = {sizeof(Params), D3D11_USAGE_DEFAULT, D3D11_BIND_CONSTANT_BUFFER, 0, 0, 0};
+        D3D11_SAMPLER_DESC sd = {};
+        sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+        sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+        sd.MaxLOD = D3D11_FLOAT32_MAX;
+        if (FAILED(g.dev->CreateBuffer(&bd, nullptr, &g.cb)) || FAILED(g.dev->CreateSamplerState(&sd, &g.lin))) {
+            Release(dxgiDev);
+            break;
+        }
+        bool texOk = MakeTex(g.cur, g.w, g.h, DXGI_FORMAT_B8G8R8A8_UNORM, false) &&
+                     MakeTex(g.prev, g.w, g.h, DXGI_FORMAT_B8G8R8A8_UNORM, false);
+        int lw = (g.w + 3) / 4, lh = (g.h + 3) / 4;
+        for (int l = 0; l < LEVELS && texOk; l++) {
+            texOk = MakeTex(g.luma[0][l], lw, lh, DXGI_FORMAT_R16_FLOAT, true) &&
+                    MakeTex(g.luma[1][l], lw, lh, DXGI_FORMAT_R16_FLOAT, true) &&
+                    MakeTex(g.motion[l], lw, lh, DXGI_FORMAT_R16G16_FLOAT, true);
+            lw = (lw + 1) / 2;
+            lh = (lh + 1) / 2;
+        }
+        int mw = g.motion[0].w, mh = g.motion[0].h;
+        texOk = texOk && MakeTex(g.med, mw, mh, DXGI_FORMAT_R16G16_FLOAT, true) &&
+                MakeTex(g.smooth, mw, mh, DXGI_FORMAT_R16G16_FLOAT, true) &&
+                MakeTex(g.fin[0], mw, mh, DXGI_FORMAT_R16G16_FLOAT, true) &&
+                MakeTex(g.fin[1], mw, mh, DXGI_FORMAT_R16G16_FLOAT, true) &&
+                MakeTex(g.dil, mw, mh, DXGI_FORMAT_R16G16_FLOAT, true);
+        if (texOk) {   // no motion known yet
+            float zero[4] = {0, 0, 0, 0};
+            g.ctx->ClearRenderTargetView(g.fin[0].rtv, zero);
+            g.ctx->ClearRenderTargetView(g.fin[1].rtv, zero);
+        }
+        if (!texOk) { Log("InitGpu: textures failed"); Release(dxgiDev); break; }
+
+        // the window's picture: a swap chain composed by DirectComposition, with real transparency
+        IDXGIFactory2* f2 = nullptr;
+        adapter->GetParent(__uuidof(IDXGIFactory2), (void**)&f2);
+        if (!f2) { Release(dxgiDev); break; }
+        DXGI_SWAP_CHAIN_DESC1 sc = {};
+        sc.Width = g.w;
+        sc.Height = g.h;
+        sc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+        sc.SampleDesc.Count = 1;
+        sc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+        sc.BufferCount = 2;
+        sc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
+        sc.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED;
+        hr = f2->CreateSwapChainForComposition(g.dev, &sc, nullptr, &g.swap);
+        Release(f2);
+        if (FAILED(hr)) Log("InitGpu: CreateSwapChainForComposition failed 0x%08lx", (unsigned long)hr);
+        if (SUCCEEDED(hr)) {
+            hr = DCompositionCreateDevice(dxgiDev, __uuidof(IDCompositionDevice), (void**)&g.dcomp);
+            if (FAILED(hr)) Log("InitGpu: DCompositionCreateDevice failed 0x%08lx", (unsigned long)hr);
+        }
+        Release(dxgiDev);
+        if (FAILED(hr)) break;
+        hr = g.dcomp->CreateTargetForHwnd(g_overlay, TRUE, &g.target);
+        if (FAILED(hr)) { Log("InitGpu: CreateTargetForHwnd failed 0x%08lx", (unsigned long)hr); break; }
+        if (FAILED(g.dcomp->CreateVisual(&g.visual))) break;
+        g.visual->SetContent(g.swap);
+        g.target->SetRoot(g.visual);
+        g.dcomp->Commit();
+
+        MONITORINFO mi = {sizeof(mi)};
+        GetMonitorInfoW(mon, &mi);
+        SetWindowPos(g_overlay, HWND_TOPMOST, mi.rcMonitor.left, mi.rcMonitor.top, g.w, g.h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        g.monitor = mon;
+        ok = true;
+        Log("InitGpu: ready (motion field %dx%d)", g.motion[0].w, g.motion[0].h);
+    } while (false);
+    Release(output);
+    Release(adapter);
+    if (!ok) FreeGpu();
+    return ok;
+}
+
+// One full-screen pass: draws ps into rtv (dw x dh) reading up to three pictures.
+static void Pass(ID3D11RenderTargetView* rtv, int dw, int dh, int ps, ID3D11ShaderResourceView* a,
+                 ID3D11ShaderResourceView* b, ID3D11ShaderResourceView* c, int sw, int sh,
+                 ID3D11ShaderResourceView* d = nullptr, float level = 1) {
+    Params p = {(float)sw, (float)sh, (float)dw, (float)dh, g_amountPct / 100.0f, (float)g_maxBlurPx, 0.004f,
+                (float)(g.frameNo % 64) * 7.31f, level, {0, 0, 0}};
+    g.ctx->UpdateSubresource(g.cb, 0, nullptr, &p, 0, 0);
+    ID3D11ShaderResourceView* none[4] = {};
+    g.ctx->PSSetShaderResources(0, 4, none);   // a picture drawn into must not be bound for reading
+    g.ctx->OMSetRenderTargets(1, &rtv, nullptr);
+    D3D11_VIEWPORT vp = {0, 0, (float)dw, (float)dh, 0, 1};
+    g.ctx->RSSetViewports(1, &vp);
+    g.ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    g.ctx->IASetInputLayout(nullptr);
+    g.ctx->VSSetShader(g.vs, nullptr, 0);
+    g.ctx->PSSetShader(g.ps[ps], nullptr, 0);
+    g.ctx->PSSetConstantBuffers(0, 1, &g.cb);
+    g.ctx->PSSetSamplers(0, 1, &g.lin);
+    ID3D11ShaderResourceView* srv[4] = {a, b, c, d};
+    g.ctx->PSSetShaderResources(0, 4, srv);
+    g.ctx->Draw(3, 0);
+}
+
+static void Pass(Tex& dst, int ps, Tex* a, Tex* b, Tex* c, Tex* d = nullptr, float level = 1) {
+    Pass(dst.rtv, dst.w, dst.h, ps, a ? a->srv : nullptr, b ? b->srv : nullptr, c ? c->srv : nullptr, a ? a->w : 0,
+         a ? a->h : 0, d ? d->srv : nullptr, level);
+}
+
+// ---------------------------------------------------------------- testing: pictures of the result
+
+static int g_dumps;
+static LONGLONG g_lastProbe, g_lastDump;
+
+static ID3D11Texture2D* Staging(ID3D11Texture2D* like) {
+    D3D11_TEXTURE2D_DESC d;
+    like->GetDesc(&d);
+    d.Usage = D3D11_USAGE_STAGING;
+    d.BindFlags = 0;
+    d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    d.MiscFlags = 0;
+    ID3D11Texture2D* s = nullptr;
+    g.dev->CreateTexture2D(&d, nullptr, &s);
+    if (s) g.ctx->CopyResource(s, like);
+    return s;
+}
+
+static float Half(uint16_t h) {
+    uint32_t s = (h >> 15) & 1, e = (h >> 10) & 31, m = h & 1023;
+    float v = e == 0 ? ldexpf((float)m, -24) : e == 31 ? 65504.0f : ldexpf((float)(m | 1024), (int)e - 25);
+    return s ? -v : v;
+}
+
+static void WriteBmp(const WCHAR* name, const uint8_t* bgra, int w, int h) {
+    WCHAR path[MAX_PATH];
+    swprintf_s(path, L"%s%s", g_dir, name);
+    HANDLE f = CreateFileW(path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return;
+    BITMAPFILEHEADER fh = {};
+    BITMAPINFOHEADER ih = {};
+    ih.biSize = sizeof(ih);
+    ih.biWidth = w;
+    ih.biHeight = -h;
+    ih.biPlanes = 1;
+    ih.biBitCount = 32;
+    fh.bfType = 0x4D42;
+    fh.bfOffBits = sizeof(fh) + sizeof(ih);
+    fh.bfSize = fh.bfOffBits + w * h * 4;
+    DWORD wr;
+    WriteFile(f, &fh, sizeof(fh), &wr, nullptr);
+    WriteFile(f, &ih, sizeof(ih), &wr, nullptr);
+    WriteFile(f, bgra, w * h * 4, &wr, nullptr);
+    CloseHandle(f);
+}
+
+// Called with the finished blur in the back buffer: every 250 ms looks at how much the picture moves, and while it
+// moves a lot saves the game frame, the result as seen on screen, and the motion field (3 times, then stops).
+static void DebugProbe(ID3D11Texture2D* back) {
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+    if (now.QuadPart - g_lastProbe < g_freq.QuadPart / 4) return;
+    g_lastProbe = now.QuadPart;
+    ID3D11Texture2D* ms = Staging(g.dil.t);
+    if (!ms) return;
+    D3D11_MAPPED_SUBRESOURCE m;
+    double sum = 0;
+    int mw = g.dil.w, mh = g.dil.h;
+    if (SUCCEEDED(g.ctx->Map(ms, 0, D3D11_MAP_READ, 0, &m))) {
+        for (int y = 0; y < mh; y++) {
+            const uint16_t* row = (const uint16_t*)((const uint8_t*)m.pData + y * m.RowPitch);
+            for (int x = 0; x < mw; x++) sum += hypot(Half(row[2 * x]), Half(row[2 * x + 1])) * 4.0;
+        }
+        g.ctx->Unmap(ms, 0);
+    }
+    double mean = sum / (mw * (double)mh);
+    if (mean < 6.0 || now.QuadPart - g_lastDump < g_freq.QuadPart * 3 / 2) { Release(ms); return; }
+    g_lastDump = now.QuadPart;
+    int n = ++g_dumps;
+    Log("debug: saving pictures %d (mean motion %.1f px per frame)", n, mean);
+    ID3D11Texture2D *cs = Staging(g.cur.t), *bs = Staging(back);
+    D3D11_MAPPED_SUBRESOURCE cm, bm;
+    if (cs && bs && SUCCEEDED(g.ctx->Map(cs, 0, D3D11_MAP_READ, 0, &cm))) {
+        if (SUCCEEDED(g.ctx->Map(bs, 0, D3D11_MAP_READ, 0, &bm))) {
+            uint8_t* game = (uint8_t*)malloc((size_t)g.w * g.h * 4);
+            uint8_t* seen = (uint8_t*)malloc((size_t)g.w * g.h * 4);
+            if (game && seen) {
+                for (int y = 0; y < g.h; y++) {
+                    const uint8_t* c = (const uint8_t*)cm.pData + y * cm.RowPitch;
+                    const uint8_t* o = (const uint8_t*)bm.pData + y * bm.RowPitch;
+                    for (int x = 0; x < g.w; x++) {
+                        size_t i = ((size_t)y * g.w + x) * 4;
+                        int a = o[x * 4 + 3];
+                        for (int k = 0; k < 3; k++) {
+                            game[i + k] = c[x * 4 + k];
+                            seen[i + k] = (uint8_t)Clamp(o[x * 4 + k] + c[x * 4 + k] * (255 - a) / 255, 0, 255);
+                        }
+                        game[i + 3] = seen[i + 3] = 255;
+                    }
+                }
+                WCHAR name[64];
+                swprintf_s(name, L"test%d_gioco.bmp", n);
+                WriteBmp(name, game, g.w, g.h);
+                swprintf_s(name, L"test%d_motionblur.bmp", n);
+                WriteBmp(name, seen, g.w, g.h);
+            }
+            free(game);
+            free(seen);
+            g.ctx->Unmap(bs, 0);
+        }
+        g.ctx->Unmap(cs, 0);
+    }
+    if (SUCCEEDED(g.ctx->Map(ms, 0, D3D11_MAP_READ, 0, &m))) {   // motion: red = x, green = y, grey = still
+        uint8_t* pic = (uint8_t*)malloc((size_t)mw * mh * 4);
+        if (pic) {
+            for (int y = 0; y < mh; y++) {
+                const uint16_t* row = (const uint16_t*)((const uint8_t*)m.pData + y * m.RowPitch);
+                for (int x = 0; x < mw; x++) {
+                    uint8_t* p = pic + ((size_t)y * mw + x) * 4;
+                    p[0] = 128;
+                    p[1] = (uint8_t)Clamp(128 + (int)(Half(row[2 * x + 1]) * 12), 0, 255);
+                    p[2] = (uint8_t)Clamp(128 + (int)(Half(row[2 * x]) * 12), 0, 255);
+                    p[3] = 255;
+                }
+            }
+            WCHAR name[64];
+            swprintf_s(name, L"test%d_movimento.bmp", n);
+            WriteBmp(name, pic, mw, mh);
+            free(pic);
+        }
+        g.ctx->Unmap(ms, 0);
+    }
+    Release(cs);
+    Release(bs);
+    Release(ms);
+    if (g_dumps >= 4) {
+        g_debugDump = false;
+        WritePrivateProfileStringW(L"blur", L"debug_dump", L"0", g_iniPath);
+        Log("debug: done, test pictures saved");
+    }
+}
+
+// ---------------------------------------------------------------- one frame
+
+// Waits up to timeoutMs for a new screen picture, works out the blur and shows it. False when the capture was lost.
+static bool Step(UINT timeoutMs) {
+    DXGI_OUTDUPL_FRAME_INFO fi;
+    IDXGIResource* res = nullptr;
+    HRESULT hr = g.dupl->AcquireNextFrame(timeoutMs, &fi, &res);
+    if (hr == DXGI_ERROR_WAIT_TIMEOUT) return true;
+    if (FAILED(hr)) { Log("AcquireNextFrame failed 0x%08lx", (unsigned long)hr); return false; }
+    bool newPicture = fi.LastPresentTime.QuadPart != 0;   // not just a mouse move
+    if (newPicture) {
+        ID3D11Texture2D* tex = nullptr;
+        res->QueryInterface(__uuidof(ID3D11Texture2D), (void**)&tex);
+        if (tex) { g.ctx->CopyResource(g.cur.t, tex); tex->Release(); }
+    }
+    Release(res);
+    g.dupl->ReleaseFrame();
+    if (!newPicture) return true;
+    g.frameNo++;
+
+    // testing: how long the GPU takes for the whole blur (timestamps around it, read once per second)
+    static ID3D11Query *qDis, *qBeg, *qEnd;
+    static LONGLONG lastTiming;
+    LARGE_INTEGER t0;
+    QueryPerformanceCounter(&t0);
+    bool timing = g_debugDump && t0.QuadPart - lastTiming > g_freq.QuadPart;
+    if (timing) {
+        if (!qDis) {
+            D3D11_QUERY_DESC qd = {D3D11_QUERY_TIMESTAMP_DISJOINT, 0};
+            g.dev->CreateQuery(&qd, &qDis);
+            qd.Query = D3D11_QUERY_TIMESTAMP;
+            g.dev->CreateQuery(&qd, &qBeg);
+            g.dev->CreateQuery(&qd, &qEnd);
+        }
+        timing = qDis && qBeg && qEnd;
+        if (timing) { g.ctx->Begin(qDis); g.ctx->End(qBeg); }
+    }
+
+    // this frame's grey pyramid
+    int L = g.lumaIdx, P = 1 - L;
+    Pass(g.luma[L][0], PS_LUMA_COLOR, &g.cur, nullptr, nullptr);
+    for (int l = 1; l < LEVELS; l++) Pass(g.luma[L][l], PS_LUMA_DOWN, &g.luma[L][l - 1], nullptr, nullptr);
+
+    ID3D11Texture2D* back = nullptr;
+    if (FAILED(g.swap->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&back))) return false;
+    ID3D11RenderTargetView* rtv = nullptr;
+    g.dev->CreateRenderTargetView(back, nullptr, &rtv);
+    if (!rtv) { back->Release(); return false; }
+    if (g.havePrev) {
+        // motion, coarse to fine; then cleaned, smoothed, steadied over time and spread past edges
+        Tex* last = &g.fin[1 - g.finIdx];
+        Pass(g.motion[LEVELS - 1], PS_COARSE, &g.luma[L][LEVELS - 1], &g.luma[P][LEVELS - 1], nullptr, last,
+             (float)(1 << (LEVELS - 1)));
+        for (int l = LEVELS - 2; l >= 1; l--)
+            Pass(g.motion[l], PS_REFINE, &g.luma[L][l], &g.luma[P][l], &g.motion[l + 1], last, (float)(1 << l));
+        Pass(g.motion[0], PS_FINE, &g.luma[L][0], &g.luma[P][0], &g.motion[1], last, 1);
+        Pass(g.med, PS_MEDIAN, &g.motion[0], nullptr, nullptr);
+        Pass(g.smooth, PS_SMOOTH, &g.med, nullptr, nullptr);
+        Pass(g.fin[g.finIdx], PS_STEADY, &g.smooth, last, nullptr);
+        Pass(g.dil, PS_DILATE, &g.fin[g.finIdx], nullptr, nullptr);
+        g.finIdx = 1 - g.finIdx;
+        Pass(rtv, g.w, g.h, PS_COMPOSITE, g.cur.srv, g.prev.srv, g.dil.srv, g.w, g.h);
+        if (timing) {
+            g.ctx->End(qEnd);
+            g.ctx->End(qDis);
+            D3D11_QUERY_DATA_TIMESTAMP_DISJOINT dj;
+            UINT64 b = 0, e = 0;
+            while (g.ctx->GetData(qDis, &dj, sizeof(dj), 0) == S_FALSE) {}
+            g.ctx->GetData(qBeg, &b, sizeof(b), 0);
+            g.ctx->GetData(qEnd, &e, sizeof(e), 0);
+            LARGE_INTEGER t1;
+            QueryPerformanceCounter(&t1);
+            lastTiming = t1.QuadPart;
+            if (!dj.Disjoint && dj.Frequency)
+                Log("timing: GPU %.2f ms for the blur, %.2f ms from new frame to ready", (e - b) * 1000.0 / dj.Frequency,
+                    (t1.QuadPart - t0.QuadPart) * 1000.0 / g_freq.QuadPart);
+        }
+        if (g_debugDump) DebugProbe(back);
+    } else {
+        float clear[4] = {0, 0, 0, 0};
+        g.ctx->ClearRenderTargetView(rtv, clear);
+    }
+    rtv->Release();
+    back->Release();
+    HRESULT ph = g.swap->Present(0, 0);
+    if (FAILED(ph)) { Log("Present failed 0x%08lx", (unsigned long)ph); return false; }
+
+    ID3D11ShaderResourceView* none[4] = {};
+    g.ctx->PSSetShaderResources(0, 4, none);
+    g.ctx->CopyResource(g.prev.t, g.cur.t);
+    g.lumaIdx = P;
+    g.havePrev = true;
+
+    static int frames;
+    static LONGLONG since;
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+    frames++;
+    if (!since) since = now.QuadPart;
+    if (now.QuadPart - since > g_freq.QuadPart * 10) {
+        Log("running: %.0f frames per second", frames * (double)g_freq.QuadPart / (now.QuadPart - since));
+        frames = 0;
+        since = now.QuadPart;
+    }
+    return true;
+}
+
+// ---------------------------------------------------------------- Roblox optimizer
+
+// Only flags on Roblox's allowlist (anything else is ignored by the client, and could look like tampering).
+// Values per profile: maximum quality, balanced, performance. nullptr = keep what was there before SecretBlox.
+struct FlagDef { const char* key; const char* val[3]; };
+static const FlagDef kFlags[] = {
+    {"DFFlagTextureQualityOverrideEnabled", {"True", "True", "True"}},
+    {"DFIntTextureQualityOverride", {"3", "2", "1"}},
+    {"FIntDebugForceMSAASamples", {"4", "2", "1"}},
+    {"DFIntCSGLevelOfDetailSwitchingDistance", {"10000", "2000", "100"}},
+    {"DFIntCSGLevelOfDetailSwitchingDistanceL12", {"10000", "1000", "75"}},
+    {"DFIntCSGLevelOfDetailSwitchingDistanceL23", {"10000", "1500", "100"}},
+    {"DFIntCSGLevelOfDetailSwitchingDistanceL34", {"10000", "2500", "150"}},
+    {"FIntGrassMovementReducedMotionFactor", {nullptr, "50", "0"}},
+    {"FIntFRMMinGrassDistance", {nullptr, nullptr, "0"}},
+    {"FIntFRMMaxGrassDistance", {nullptr, nullptr, "0"}},
+    {"DFFlagDebugPauseVoxelizer", {nullptr, nullptr, "True"}},
+};
+static const int kQuality[3] = {10, 7, 4};   // Roblox's graphics quality slider (1-10) per profile
+static const int kFpsCap = 240;              // the highest frame rate limit Roblox offers
+static const WCHAR* kProfileNames[5] = {L"Automatico", L"Qualità massima", L"Bilanciato", L"Prestazioni massime",
+                                         L"Non modificare Roblox"};
+
+// ---- the PC ----
+struct Hardware {
+    WCHAR gpu[128] = L"sconosciuta";
+    double vramGB = 0, ramGB = 0;
+    bool integrated = false;
+    int tier = 2;   // the profile that fits: 1 max quality, 2 balanced, 3 performance
+};
+static Hardware g_hw;
+
+static void DetectHardware() {
+    IDXGIFactory1* f = nullptr;
+    if (SUCCEEDED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), (void**)&f))) {
+        IDXGIAdapter1* a = nullptr;
+        SIZE_T best = 0;
+        bool any = false;
+        for (UINT i = 0; f->EnumAdapters1(i, &a) != DXGI_ERROR_NOT_FOUND; i++) {
+            DXGI_ADAPTER_DESC1 d;
+            if (SUCCEEDED(a->GetDesc1(&d)) && !(d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) && d.VendorId != 0x1414 &&
+                (!any || d.DedicatedVideoMemory > best)) {
+                any = true;
+                best = d.DedicatedVideoMemory;
+                wcscpy_s(g_hw.gpu, d.Description);
+                g_hw.vramGB = d.DedicatedVideoMemory / 1073741824.0;
+                // integrated graphics report little or no memory of their own (Intel Arc cards report plenty)
+                g_hw.integrated = d.DedicatedVideoMemory < (SIZE_T)1536 * 1048576;
+            }
+            a->Release();
+        }
+        f->Release();
+    }
+    MEMORYSTATUSEX ms = {sizeof(ms)};
+    GlobalMemoryStatusEx(&ms);
+    g_hw.ramGB = ms.ullTotalPhys / 1073741824.0;
+    if (g_hw.integrated || g_hw.vramGB < 3.0 || g_hw.ramGB < 6.0) g_hw.tier = 3;
+    else if (g_hw.vramGB >= 5.5 && g_hw.ramGB >= 11.0) g_hw.tier = 1;
+    else g_hw.tier = 2;
+    Log("hardware: %ls, %.1f GB VRAM, %.1f GB RAM, integrated %d -> profile %d", g_hw.gpu, g_hw.vramGB, g_hw.ramGB,
+        (int)g_hw.integrated, g_hw.tier);
+}
+
+static int EffectiveProfile() { return g_profile == 0 ? g_hw.tier : g_profile; }   // 1-3, or 4 = leave alone
+
+// ---- files ----
+static bool ReadAll(const std::wstring& path, std::string& out) {
+    HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return false;
+    DWORD size = GetFileSize(f, nullptr), got = 0;
+    out.assign(size, 0);
+    bool ok = size == 0 || (ReadFile(f, &out[0], size, &got, nullptr) && got == size);
+    CloseHandle(f);
+    if (ok && out.size() >= 3 && (unsigned char)out[0] == 0xEF && (unsigned char)out[1] == 0xBB && (unsigned char)out[2] == 0xBF)
+        out.erase(0, 3);
+    return ok;
+}
+
+// Written to a temporary file first and then swapped in, so a file is never left half written.
+static bool WriteAll(const std::wstring& path, const std::string& data) {
+    std::wstring tmp = path + L".secretblox.tmp";
+    HANDLE f = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return false;
+    DWORD w = 0;
+    bool ok = WriteFile(f, data.data(), (DWORD)data.size(), &w, nullptr) && w == data.size();
+    CloseHandle(f);
+    if (ok) ok = MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+    if (!ok) DeleteFileW(tmp.c_str());
+    return ok;
+}
+
+static bool Exists(const std::wstring& p) { return GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES; }
+
+static void MakeDirs(std::wstring dir) {
+    for (size_t i = 3; i < dir.size(); i++)
+        if (dir[i] == L'\\') CreateDirectoryW(dir.substr(0, i).c_str(), nullptr);
+    CreateDirectoryW(dir.c_str(), nullptr);
+}
+
+// ---- a flat JSON object, as ClientAppSettings.json is: {"Name": value, ...}; values are kept as written ----
+typedef std::vector<std::pair<std::string, std::string>> Flags;
+
+static bool ParseFlags(const std::string& s, Flags& out) {
+    out.clear();
+    size_t i = 0, n = s.size();
+    auto ws = [&] { while (i < n && (s[i] == ' ' || s[i] == '\t' || s[i] == '\r' || s[i] == '\n')) i++; };
+    auto str = [&](std::string& v) {   // a string with its escapes kept as written, without the quotes
+        if (i >= n || s[i] != '"') return false;
+        size_t start = ++i;
+        while (i < n && s[i] != '"') i += s[i] == '\\' ? 2 : 1;
+        if (i >= n) return false;
+        v = s.substr(start, i - start);
+        i++;
+        return true;
+    };
+    ws();
+    if (i == n) return true;   // empty file: no flags
+    if (s[i++] != '{') return false;
+    for (;;) {
+        ws();
+        if (i < n && s[i] == '}') return true;
+        std::string k, v;
+        if (!str(k)) return false;
+        ws();
+        if (i >= n || s[i++] != ':') return false;
+        ws();
+        size_t start = i;
+        if (i < n && s[i] == '"') {
+            std::string inner;
+            if (!str(inner)) return false;
+        } else if (i < n && (s[i] == '{' || s[i] == '[')) {   // nested (not expected, kept as it is)
+            int depth = 0;
+            while (i < n) {
+                if (s[i] == '"') { std::string t; if (!str(t)) return false; continue; }
+                if (s[i] == '{' || s[i] == '[') depth++;
+                if (s[i] == '}' || s[i] == ']') { if (--depth == 0) { i++; break; } }
+                i++;
+            }
+        } else {
+            while (i < n && s[i] != ',' && s[i] != '}' && s[i] != ' ' && s[i] != '\r' && s[i] != '\n' && s[i] != '\t') i++;
+        }
+        v = s.substr(start, i - start);
+        if (v.empty()) return false;
+        out.push_back({k, v});
+        ws();
+        if (i < n && s[i] == ',') { i++; continue; }
+        if (i < n && s[i] == '}') return true;
+        return false;
+    }
+}
+
+static std::string WriteFlags(const Flags& f) {
+    std::string o = "{\r\n";
+    for (size_t i = 0; i < f.size(); i++) o += "  \"" + f[i].first + "\": " + f[i].second + (i + 1 < f.size() ? ",\r\n" : "\r\n");
+    return o + "}\r\n";
+}
+
+static const std::string* FindFlag(const Flags& f, const char* k) {
+    for (auto& p : f)
+        if (p.first == k) return &p.second;
+    return nullptr;
+}
+
+static void SetFlag(Flags& f, const char* k, const std::string* v) {   // nullptr removes it
+    for (size_t i = 0; i < f.size(); i++)
+        if (f[i].first == k) {
+            if (v) f[i].second = *v;
+            else f.erase(f.begin() + i);
+            return;
+        }
+    if (v) f.push_back({k, *v});
+}
+
+static const char kNoOriginal[] = "SECRETBLOX: this file did not exist";
+
+// Applies a profile (1-3) to one ClientAppSettings.json, or puts the original values back (0). Flags that are not
+// SecretBlox's are never touched.
+static bool ApplyFlagsTo(const std::wstring& path, int prof) {
+    std::wstring bak = path + L".secretblox.bak";
+    std::string cur;
+    bool exists = ReadAll(path, cur);
+    if (!Exists(bak)) {
+        if (!prof) return true;   // never changed: nothing to put back
+        size_t slash = path.rfind(L'\\');
+        MakeDirs(path.substr(0, slash));
+        if (!WriteAll(bak, exists ? cur : std::string(kNoOriginal))) return false;
+    }
+    std::string orig;
+    ReadAll(bak, orig);
+    bool hadOrig = orig != kNoOriginal;
+    Flags of, f;
+    if (hadOrig && !ParseFlags(orig, of)) of.clear();
+    if (exists && !ParseFlags(cur, f)) {
+        Log("optimizer: %ls is not a flag list I can read, left alone", path.c_str());
+        return false;
+    }
+    for (auto& d : kFlags) {
+        const char* v = prof ? d.val[prof - 1] : nullptr;
+        if (v) {
+            std::string q = std::string("\"") + v + "\"";
+            SetFlag(f, d.key, &q);
+        } else {
+            SetFlag(f, d.key, FindFlag(of, d.key));   // the value from before SecretBlox, or none
+        }
+    }
+    bool ok;
+    if (!prof && !hadOrig && f.empty()) ok = !exists || DeleteFileW(path.c_str());
+    else ok = WriteAll(path, WriteFlags(f));
+    if (ok && !prof) DeleteFileW(bak.c_str());
+    Log("optimizer: %ls %ls", prof ? L"flags written to" : L"flags restored in", path.c_str());
+    return ok;
+}
+
+static std::wstring Env(const WCHAR* name) {
+    WCHAR b[MAX_PATH];
+    DWORD n = GetEnvironmentVariableW(name, b, MAX_PATH);
+    return n && n < MAX_PATH ? std::wstring(b) : std::wstring();
+}
+
+// Where FastFlags go: each bootstrapper's own file (it copies it into Roblox at every launch, so writing into Roblox's
+// folder would be undone), and the plain Roblox player's version folders. names: what was found, for the window.
+static std::vector<std::wstring> FlagFiles(std::wstring* names) {
+    std::vector<std::wstring> out;
+    std::wstring app = Env(L"APPDATA"), local = Env(L"LOCALAPPDATA");
+    struct { std::wstring dir; const WCHAR* name; } boots[] = {
+        {app + L"\\Froststrap", L"Froststrap"}, {local + L"\\Froststrap", L"Froststrap"},
+        {local + L"\\Bloxstrap", L"Bloxstrap"}, {local + L"\\Fishstrap", L"Fishstrap"},
+        {local + L"\\Voidstrap", L"Voidstrap"},
+    };
+    for (auto& b : boots) {
+        if (!Exists(b.dir + L"\\Modifications") && !Exists(b.dir + L"\\Settings.json")) continue;
+        out.push_back(b.dir + L"\\Modifications\\ClientSettings\\ClientAppSettings.json");
+        if (names && names->find(b.name) == std::wstring::npos) *names += std::wstring(names->empty() ? L"" : L", ") + b.name;
+    }
+    bool plain = false;
+    WIN32_FIND_DATAW fd;
+    std::wstring vers = local + L"\\Roblox\\Versions\\";
+    HANDLE h = FindFirstFileW((vers + L"version-*").c_str(), &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            std::wstring dir = vers + fd.cFileName;
+            if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && Exists(dir + L"\\RobloxPlayerBeta.exe")) {
+                out.push_back(dir + L"\\ClientSettings\\ClientAppSettings.json");
+                plain = true;
+            }
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    if (plain && names) *names += std::wstring(names->empty() ? L"" : L", ") + L"Roblox";
+    return out;
+}
+
+static void ApplyFlagsAll(int prof) {
+    for (auto& p : FlagFiles(nullptr)) ApplyFlagsTo(p, prof);
+}
+
+// ---- Roblox's own settings: graphics quality and frame rate limit (only while Roblox is closed: it rewrites the file
+// when it exits) ----
+static std::wstring GbsPath() { return Env(L"LOCALAPPDATA") + L"\\Roblox\\GlobalBasicSettings_13.xml"; }
+
+static bool GetXmlValue(const std::string& x, const char* name, std::string& v) {
+    std::string key = std::string("name=\"") + name + "\">";
+    size_t a = x.find(key);
+    if (a == std::string::npos) return false;
+    a += key.size();
+    size_t b = x.find('<', a);
+    if (b == std::string::npos) return false;
+    v = x.substr(a, b - a);
+    return true;
+}
+
+static bool SetXmlValue(std::string& x, const char* name, const std::string& v) {
+    std::string key = std::string("name=\"") + name + "\">";
+    size_t a = x.find(key);
+    if (a == std::string::npos) return false;
+    a += key.size();
+    size_t b = x.find('<', a);
+    if (b == std::string::npos) return false;
+    x.replace(a, b - a, v);
+    return true;
+}
+
+static bool RobloxRunning() {
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return false;
+    PROCESSENTRY32W pe = {sizeof(pe)};
+    bool found = false;
+    for (BOOL ok = Process32FirstW(snap, &pe); ok && !found; ok = Process32NextW(snap, &pe))
+        found = !_wcsicmp(pe.szExeFile, L"RobloxPlayerBeta.exe");
+    CloseHandle(snap);
+    return found;
+}
+
+static const char* kGbsKeys[] = {"SavedQualityLevel", "GraphicsQualityLevel", "FramerateCap"};
+
+static bool ApplyGbs(int prof) {   // 1-3, or 0 = original values back
+    std::wstring path = GbsPath(), bak = path + L".secretblox.bak";
+    std::string x;
+    if (!ReadAll(path, x)) return true;   // Roblox has not made it yet: its defaults stay
+    if (!prof) {
+        std::string orig, v;
+        if (!ReadAll(bak, orig)) return true;
+        for (auto k : kGbsKeys)
+            if (GetXmlValue(orig, k, v)) SetXmlValue(x, k, v);
+        bool ok = WriteAll(path, x);
+        if (ok) DeleteFileW(bak.c_str());
+        Log("optimizer: Roblox quality and frame rate restored");
+        return ok;
+    }
+    if (!Exists(bak) && !WriteAll(bak, x)) return false;
+    int q = kQuality[prof - 1];
+    SetXmlValue(x, "SavedQualityLevel", std::to_string(q));
+    SetXmlValue(x, "GraphicsQualityLevel", std::to_string(q * 2 + 1));   // Roblox's own scale: 10 -> 21
+    std::string cap;   // raised to 240 when lower; "no limit" (0 or less) is left as it is
+    int c = GetXmlValue(x, "FramerateCap", cap) ? atoi(cap.c_str()) : 0;
+    if (c > 0 && c < kFpsCap) SetXmlValue(x, "FramerateCap", std::to_string(kFpsCap));
+    Log("optimizer: Roblox quality %d, frame rate limit %d", q, kFpsCap);
+    return WriteAll(path, x);
+}
+
+static void SetPending(bool on) {
+    g_gbsPending = on;
+    SaveInt(L"gbs_pending", on);
+}
+
+// Writes what the chosen profile asks for: the flags now, Roblox's own settings now or when Roblox next closes.
+static void ApplyProfile() {
+    int prof = EffectiveProfile();
+    if (prof == 4) {
+        ApplyFlagsAll(0);
+        if (!RobloxRunning()) { ApplyGbs(0); SetPending(false); }
+        else SetPending(true);
+        return;
+    }
+    ApplyFlagsAll(prof);
+    if (!RobloxRunning()) { ApplyGbs(prof); SetPending(false); }
+    else SetPending(true);
+}
+
+static void RestoreAll() {
+    ApplyFlagsAll(0);
+    if (!RobloxRunning()) { ApplyGbs(0); SetPending(false); }
+    else SetPending(true);
+}
+
+// ---------------------------------------------------------------- settings window
+
+#define IDC_BLUR 101
+#define IDC_AMOUNT 102
+#define IDC_AMOUNT_TXT 103
+#define IDC_PROFILE 104
+#define IDC_APPLY 105
+#define IDC_RESTORE 106
+#define IDC_AUTOSTART 107
+#define IDC_CLOSE 108
+#define IDC_HW 109
+#define IDC_STATUS 110
+
+static HWND g_settings;
+static HBITMAP g_bannerBmp;
+static HFONT g_font, g_fontBold;
+static int g_dpi = 96;
+static HINSTANCE g_inst;
+static void UpdateTray();
+
+static int Sc(int v) { return MulDiv(v, g_dpi, 96); }
+
+static void UpdateStatus() {
+    if (!g_settings) return;
+    std::wstring found;
+    FlagFiles(&found);
+    WCHAR t[512];
+    int prof = EffectiveProfile();
+    const WCHAR* state = prof == 4 ? L"Roblox non viene modificato."
+                       : g_gbsPending ? L"Qualità grafica e limite FPS verranno scritti appena chiudi Roblox."
+                                      : L"Applicato.";
+    swprintf_s(t, L"Trovati: %s\nProfilo in uso: %s. %s", found.empty() ? L"nessun Roblox installato" : found.c_str(),
+               prof == 4 ? kProfileNames[4] : kProfileNames[prof], state);
+    SetDlgItemTextW(g_settings, IDC_STATUS, t);
+}
+
+static void UpdateAmountText() {
+    WCHAR t[16];
+    swprintf_s(t, L"%d%%", g_amountPct);
+    SetDlgItemTextW(g_settings, IDC_AMOUNT_TXT, t);
+}
+
+static HWND Ctl(const WCHAR* cls, const WCHAR* text, DWORD style, int x, int y, int w, int h, int id, bool bold = false) {
+    HWND c = CreateWindowExW(0, cls, text, WS_CHILD | WS_VISIBLE | style, Sc(x), Sc(y), Sc(w), Sc(h), g_settings,
+                             (HMENU)(INT_PTR)id, g_inst, nullptr);
+    SendMessageW(c, WM_SETFONT, (WPARAM)(bold ? g_fontBold : g_font), TRUE);
+    return c;
+}
+
+static LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
+    switch (msg) {
+        case WM_PAINT: {
+            PAINTSTRUCT ps;
+            HDC dc = BeginPaint(h, &ps);
+            if (g_bannerBmp) {
+                BITMAP bm;
+                GetObjectW(g_bannerBmp, sizeof(bm), &bm);
+                HDC mem = CreateCompatibleDC(dc);
+                HGDIOBJ old = SelectObject(mem, g_bannerBmp);
+                SetStretchBltMode(dc, HALFTONE);
+                RECT rc;
+                GetClientRect(h, &rc);
+                int w = rc.right, bh = MulDiv(w, bm.bmHeight, bm.bmWidth);
+                StretchBlt(dc, 0, 0, w, bh, mem, 0, 0, bm.bmWidth, bm.bmHeight, SRCCOPY);
+                SelectObject(mem, old);
+                DeleteDC(mem);
+                // the title, in Comic Sans: a dark shadow, a purple outline, filled white to lavender
+                HFONT tf = CreateFontW(-MulDiv(bh, 42, 100), 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0,
+                                       ANTIALIASED_QUALITY, 0, L"Comic Sans MS");
+                HGDIOBJ oldFont = SelectObject(dc, tf);
+                SetBkMode(dc, TRANSPARENT);
+                SIZE ts;
+                const WCHAR title[] = L"SecretBlox";
+                GetTextExtentPoint32W(dc, title, 10, &ts);
+                int tx = MulDiv(w, 162, 640), ty = (bh - ts.cy) / 2;
+                SetTextColor(dc, RGB(18, 0, 36));
+                TextOutW(dc, tx + Sc(2), ty + Sc(3), title, 10);
+                HPEN pen = CreatePen(PS_SOLID, Sc(3), RGB(127, 0, 255));
+                HGDIOBJ oldPen = SelectObject(dc, pen);
+                BeginPath(dc);
+                TextOutW(dc, tx, ty, title, 10);
+                EndPath(dc);
+                StrokePath(dc);
+                BeginPath(dc);
+                TextOutW(dc, tx, ty, title, 10);
+                EndPath(dc);
+                SelectClipPath(dc, RGN_COPY);
+                TRIVERTEX v[2] = {{(LONG)tx, (LONG)ty, 0xFF00, 0xFF00, 0xFF00, 0},
+                                  {(LONG)(tx + ts.cx), (LONG)(ty + ts.cy), 0xD800, 0xBC00, 0xFF00, 0}};
+                GRADIENT_RECT gr = {0, 1};
+                GradientFill(dc, v, 2, &gr, 1, GRADIENT_FILL_RECT_V);
+                SelectClipRgn(dc, nullptr);
+                SelectObject(dc, oldPen);
+                DeleteObject(pen);
+                SelectObject(dc, oldFont);
+                DeleteObject(tf);
+            }
+            EndPaint(h, &ps);
+            return 0;
+        }
+        case WM_CTLCOLORSTATIC:
+        case WM_CTLCOLORBTN:
+            SetBkColor((HDC)wp, GetSysColor(COLOR_WINDOW));
+            return (LRESULT)GetSysColorBrush(COLOR_WINDOW);
+        case WM_HSCROLL:
+            if ((HWND)lp == GetDlgItem(h, IDC_AMOUNT)) {
+                int v = (int)SendMessageW((HWND)lp, TBM_GETPOS, 0, 0);
+                g_amountPct = Clamp((v + 12) / 25 * 25, 25, 400);   // steps of 25 %
+                SaveInt(L"blur_amount", g_amountPct);
+                UpdateAmountText();
+            }
+            return 0;
+        case WM_COMMAND:
+            switch (LOWORD(wp)) {
+                case IDC_BLUR:
+                    g_enabled = IsDlgButtonChecked(h, IDC_BLUR) == BST_CHECKED;
+                    SaveEnabled();
+                    UpdateTray();
+                    break;
+                case IDC_AUTOSTART:
+                    g_autostart = IsDlgButtonChecked(h, IDC_AUTOSTART) == BST_CHECKED;
+                    ApplyAutostart();
+                    break;
+                case IDC_APPLY:
+                    g_profile = (int)SendDlgItemMessageW(h, IDC_PROFILE, CB_GETCURSEL, 0, 0);
+                    if (g_profile < 0) g_profile = 0;
+                    SaveInt(L"profile", g_profile);
+                    ApplyProfile();
+                    UpdateStatus();
+                    break;
+                case IDC_RESTORE:
+                    g_profile = 4;
+                    SaveInt(L"profile", 4);
+                    SendDlgItemMessageW(h, IDC_PROFILE, CB_SETCURSEL, 4, 0);
+                    RestoreAll();
+                    UpdateStatus();
+                    break;
+                case IDC_CLOSE:
+                    DestroyWindow(h);
+                    break;
+            }
+            return 0;
+        case WM_CLOSE:
+            DestroyWindow(h);
+            return 0;
+        case WM_DESTROY:
+            g_settings = nullptr;
+            return 0;
+    }
+    return DefWindowProcW(h, msg, wp, lp);
+}
+
+static void ShowSettings() {
+    if (g_settings) {
+        ShowWindow(g_settings, SW_RESTORE);
+        SetForegroundWindow(g_settings);
+        return;
+    }
+    g_dpi = GetDpiForSystem();
+    if (!g_font) {
+        g_font = CreateFontW(-MulDiv(9, g_dpi, 72), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0,
+                             L"Comic Sans MS");
+        g_fontBold = CreateFontW(-MulDiv(9, g_dpi, 72), 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0,
+                                 CLEARTYPE_QUALITY, 0, L"Comic Sans MS");
+        g_bannerBmp = (HBITMAP)LoadImageW(g_inst, MAKEINTRESOURCEW(2), IMAGE_BITMAP, 0, 0, LR_CREATEDIBSECTION);
+    }
+    const int W = 560, H = 630;
+    DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+    RECT r = {0, 0, Sc(W), Sc(H)};
+    AdjustWindowRectExForDpi(&r, style, FALSE, 0, g_dpi);
+    g_settings = CreateWindowExW(0, L"SecretBloxSettings", L"SecretBlox", style, CW_USEDEFAULT, CW_USEDEFAULT,
+                                 r.right - r.left, r.bottom - r.top, nullptr, nullptr, g_inst, nullptr);
+    if (!g_settings) return;
+    int top = MulDiv(W, 150, 640) + 10;   // under the banner (scaled to the window's width)   // under the banner (640 x 150 picture)
+
+    Ctl(L"BUTTON", L"Motion blur", BS_GROUPBOX, 12, top, 536, 100, 0, true);
+    HWND cb = Ctl(L"BUTTON", L"Motion blur su Roblox   (Ctrl+Alt+B per accenderlo e spegnerlo)", BS_AUTOCHECKBOX | WS_TABSTOP,
+                  28, top + 24, 510, 22, IDC_BLUR);
+    SendMessageW(cb, BM_SETCHECK, g_enabled ? BST_CHECKED : BST_UNCHECKED, 0);
+    Ctl(L"STATIC", L"Lunghezza della scia", SS_LEFT, 28, top + 62, 150, 20, 0);
+    HWND tb = Ctl(TRACKBAR_CLASSW, L"", TBS_HORZ | TBS_AUTOTICKS | WS_TABSTOP, 180, top + 56, 290, 30, IDC_AMOUNT);
+    SendMessageW(tb, TBM_SETRANGE, TRUE, MAKELPARAM(25, 400));
+    SendMessageW(tb, TBM_SETTICFREQ, 25, 0);
+    SendMessageW(tb, TBM_SETLINESIZE, 0, 25);
+    SendMessageW(tb, TBM_SETPAGESIZE, 0, 50);
+    SendMessageW(tb, TBM_SETPOS, TRUE, g_amountPct);
+    Ctl(L"STATIC", L"", SS_LEFT, 478, top + 62, 64, 20, IDC_AMOUNT_TXT, true);
+    UpdateAmountText();
+
+    int y2 = top + 112;
+    Ctl(L"BUTTON", L"Ottimizzazione Roblox  (compatibile con Froststrap, Bloxstrap, Fishstrap)", BS_GROUPBOX, 12, y2, 536,
+        258, 0, true);
+    WCHAR hw[300];
+    swprintf_s(hw, L"Il tuo PC: %s, %.0f GB di memoria video, %.0f GB di RAM.\nProfilo consigliato: %s.", g_hw.gpu,
+               g_hw.vramGB, g_hw.ramGB, kProfileNames[g_hw.tier]);
+    Ctl(L"STATIC", hw, SS_LEFT, 28, y2 + 22, 504, 46, IDC_HW);
+    Ctl(L"STATIC", L"Profilo", SS_LEFT, 28, y2 + 78, 60, 20, 0);
+    HWND combo = Ctl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, 92, y2 + 74, 280, 200, IDC_PROFILE);
+    for (int i = 0; i < 5; i++) {
+        WCHAR item[96];
+        if (i == 0) swprintf_s(item, L"Automatico (%s)", kProfileNames[g_hw.tier]);
+        else wcscpy_s(item, kProfileNames[i]);
+        SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)item);
+    }
+    SendMessageW(combo, CB_SETCURSEL, g_profile, 0);
+    Ctl(L"BUTTON", L"Applica", BS_DEFPUSHBUTTON | WS_TABSTOP, 392, y2 + 73, 140, 28, IDC_APPLY);
+    Ctl(L"STATIC",
+        L"Usa solo le FastFlag permesse da Roblox: nessun rischio di ban. Le tue FastFlag restano dove sono. "
+        L"Limite FPS a 240; sui PC deboli alza le FPS togliendo le cose pesanti (luci voxel, MSAA, texture, erba).",
+        SS_LEFT, 28, y2 + 108, 504, 58, 0);
+    Ctl(L"STATIC", L"", SS_LEFT, 28, y2 + 168, 504, 52, IDC_STATUS);
+    Ctl(L"BUTTON", L"Ripristina originali", WS_TABSTOP, 28, y2 + 222, 170, 26, IDC_RESTORE);
+
+    int y3 = y2 + 270;
+    Ctl(L"BUTTON", L"Generale", BS_GROUPBOX, 12, y3, 536, 56, 0, true);
+    HWND as = Ctl(L"BUTTON", L"Avvia SecretBlox con Windows", BS_AUTOCHECKBOX | WS_TABSTOP, 28, y3 + 24, 300, 22, IDC_AUTOSTART);
+    SendMessageW(as, BM_SETCHECK, g_autostart ? BST_CHECKED : BST_UNCHECKED, 0);
+    Ctl(L"STATIC", L"SecretBlox 1.0  ·  resta attivo vicino all'orologio", SS_LEFT, 12, y3 + 70, 330, 20, 0);
+    Ctl(L"BUTTON", L"Chiudi", WS_TABSTOP, 448, y3 + 64, 100, 28, IDC_CLOSE);
+    UpdateStatus();
+    ShowWindow(g_settings, SW_SHOW);
+    SetForegroundWindow(g_settings);
+}
+
+// ---------------------------------------------------------------- tray, main loop
+
+#define WM_TRAY (WM_APP + 1)
+#define ID_TOGGLE 1
+#define ID_SETTINGS 2
+#define ID_EXIT 3
+static NOTIFYICONDATAW g_tray;
+static bool g_quit;
+static UINT g_taskbarCreated;
+
+static void UpdateTray() {
+    swprintf_s(g_tray.szTip, L"SecretBlox: motion blur %s", g_enabled ? L"attivo" : L"spento");
+    Shell_NotifyIconW(NIM_MODIFY, &g_tray);
+    if (g_settings) CheckDlgButton(g_settings, IDC_BLUR, g_enabled ? BST_CHECKED : BST_UNCHECKED);
+}
+
+static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == g_taskbarCreated && msg) {   // Explorer restarted: the tray icon is gone, put it back
+        Shell_NotifyIconW(NIM_ADD, &g_tray);
+        return 0;
+    }
+    switch (msg) {
+        case WM_NCHITTEST: return HTTRANSPARENT;
+        case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
+        case WM_CLOSE:   // the installer / uninstaller asks it to quit
+            g_quit = true;
+            return 0;
+        case WM_HOTKEY:
+            g_enabled = !g_enabled;
+            SaveEnabled();
+            UpdateTray();
+            return 0;
+        case WM_TRAY:
+            if (LOWORD(lp) == WM_LBUTTONUP || LOWORD(lp) == WM_LBUTTONDBLCLK) {
+                ShowSettings();
+            } else if (LOWORD(lp) == WM_RBUTTONUP) {
+                HMENU m = CreatePopupMenu();
+                AppendMenuW(m, MF_STRING, ID_SETTINGS, L"Apri SecretBlox");
+                AppendMenuW(m, MF_STRING | (g_enabled ? MF_CHECKED : 0), ID_TOGGLE, L"Motion blur attivo\tCtrl+Alt+B");
+                AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+                AppendMenuW(m, MF_STRING, ID_EXIT, L"Esci");
+                SetMenuDefaultItem(m, ID_SETTINGS, FALSE);
+                POINT pt;
+                GetCursorPos(&pt);
+                SetForegroundWindow(h);
+                int cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, h, nullptr);
+                DestroyMenu(m);
+                if (cmd == ID_TOGGLE) { g_enabled = !g_enabled; SaveEnabled(); UpdateTray(); }
+                if (cmd == ID_SETTINGS) ShowSettings();
+                if (cmd == ID_EXIT) g_quit = true;
+            }
+            return 0;
+        case WM_DISPLAYCHANGE:
+            FreeGpu();   // set up again on the next frame
+            return 0;
+    }
+    return DefWindowProcW(h, msg, wp, lp);
+}
+
+// The earlier, separate GameMotionBlur program: quit it and stop it from starting with Windows (SecretBlox replaces it).
+static void RetireGameMotionBlur() {
+    if (HWND old = FindWindowW(L"GameMotionBlurOverlay", nullptr)) {
+        PostThreadMessageW(GetWindowThreadProcessId(old, nullptr), WM_QUIT, 0, 0);
+        Log("GameMotionBlur was running: asked it to quit");
+    }
+    HKEY k;
+    if (!RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", 0, KEY_SET_VALUE, &k)) {
+        if (RegDeleteValueW(k, L"GameMotionBlur") == ERROR_SUCCESS) Log("GameMotionBlur no longer starts with Windows");
+        RegCloseKey(k);
+    }
+}
+
+int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
+    g_inst = inst;
+    WCHAR self[MAX_PATH];
+    GetModuleFileNameW(nullptr, self, MAX_PATH);
+    wcscpy_s(g_dir, self);
+    if (WCHAR* slash = wcsrchr(g_dir, L'\\')) slash[1] = 0;
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    bool openSettings = wcsstr(cmdLine, L"/settings") != nullptr;
+
+    // "/restore" (used by the uninstaller): Roblox's original settings back, then quit
+    if (wcsstr(cmdLine, L"/restore")) {
+        LoadSettings();
+        RestoreAll();
+        if (g_gbsPending)
+            MessageBoxW(nullptr, L"Le FastFlag originali sono state ripristinate. Qualità grafica e limite FPS di Roblox "
+                                 L"non si possono ripristinare mentre Roblox è aperto: chiudilo e reimpostali dal menu di Roblox.",
+                        L"SecretBlox", MB_ICONINFORMATION);
+        return 0;
+    }
+
+    // Another SecretBlox already running: show its window (or, if it is an older copy, take over from it)
+    HANDLE mutex = CreateMutexW(nullptr, FALSE, L"SecretBlox_single");
+    if (GetLastError() == ERROR_ALREADY_EXISTS) {
+        if (HWND other = FindWindowW(L"SecretBloxOverlay", nullptr)) {
+            DWORD pid = 0;
+            GetWindowThreadProcessId(other, &pid);
+            AllowSetForegroundWindow(pid);
+            PostMessageW(other, WM_TRAY, 1, WM_LBUTTONUP);   // opens its settings window
+            return 0;
+        }
+    }
+    if (mutex && WaitForSingleObject(mutex, 5000) == WAIT_TIMEOUT) return 0;
+
+    SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS);
+    QueryPerformanceFrequency(&g_freq);
+    LoadSettings();
+    ApplyAutostart();
+    Log("SecretBlox 1.0 start: blur_amount=%d profile=%d first_run=%d", g_amountPct, g_profile, (int)g_firstRun);
+    RetireGameMotionBlur();
+    DetectHardware();
+
+    INITCOMMONCONTROLSEX icc = {sizeof(icc), ICC_BAR_CLASSES | ICC_STANDARD_CLASSES};
+    InitCommonControlsEx(&icc);
+    HICON bigIcon = (HICON)LoadImageW(inst, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXICON),
+                                      GetSystemMetrics(SM_CYICON), 0);
+    HICON smallIcon = (HICON)LoadImageW(inst, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
+                                        GetSystemMetrics(SM_CYSMICON), 0);
+    WNDCLASSEXW sc = {sizeof(sc)};
+    sc.lpfnWndProc = SettingsProc;
+    sc.hInstance = inst;
+    sc.lpszClassName = L"SecretBloxSettings";
+    sc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    sc.hbrBackground = GetSysColorBrush(COLOR_WINDOW);
+    sc.hIcon = bigIcon;
+    sc.hIconSm = smallIcon;
+    RegisterClassExW(&sc);
+
+    WNDCLASSW wc = {};
+    wc.lpfnWndProc = WndProc;
+    wc.hInstance = inst;
+    wc.lpszClassName = L"SecretBloxOverlay";
+    RegisterClassW(&wc);
+    g_overlay = CreateWindowExW(WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE |
+                                    WS_EX_NOREDIRECTIONBITMAP,
+                                wc.lpszClassName, L"SecretBlox", WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, inst, nullptr);
+    if (!g_overlay) return 1;
+    SetLayeredWindowAttributes(g_overlay, 0, 255, LWA_ALPHA);
+    // Never part of a screen capture: the blur must not see (and blur) itself.
+    bool canBlur = g_debugCapture || SetWindowDisplayAffinity(g_overlay, WDA_EXCLUDEFROMCAPTURE);
+    if (!canBlur) Log("this Windows cannot exclude a window from capture: motion blur off, optimizer only");
+    RegisterHotKey(g_overlay, 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'B');
+    g_taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
+
+    g_tray.cbSize = sizeof(g_tray);
+    g_tray.hWnd = g_overlay;
+    g_tray.uID = 1;
+    g_tray.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
+    g_tray.uCallbackMessage = WM_TRAY;
+    g_tray.hIcon = smallIcon ? smallIcon : LoadIconW(nullptr, IDI_APPLICATION);
+    Shell_NotifyIconW(NIM_ADD, &g_tray);
+    UpdateTray();
+
+    // first start: the profile that fits this PC, right away
+    if (g_firstRun) { ApplyProfile(); openSettings = true; }
+    else if (EffectiveProfile() != 4) ApplyFlagsAll(EffectiveProfile());   // new Roblox versions get them too
+    if (openSettings) ShowSettings();
+
+    bool shown = false, robloxWasRunning = RobloxRunning();
+    int failures = 0;
+    LONGLONG retryAt = 0, lastCheck = 0;
+    while (!g_quit) {
+        MSG m;
+        while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
+            if (m.message == WM_QUIT) g_quit = true;
+            if (g_settings && IsDialogMessageW(g_settings, &m)) continue;
+            TranslateMessage(&m);
+            DispatchMessageW(&m);
+        }
+        if (g_quit) break;
+
+        // every 2 s: Roblox started (flags to any new version) or closed (pending quality and frame rate)
+        LARGE_INTEGER now;
+        QueryPerformanceCounter(&now);
+        if (now.QuadPart - lastCheck > g_freq.QuadPart * 2) {
+            lastCheck = now.QuadPart;
+            bool running = RobloxRunning();
+            if (running && !robloxWasRunning && EffectiveProfile() != 4) ApplyFlagsAll(EffectiveProfile());
+            if (!running && g_gbsPending) {
+                ApplyGbs(EffectiveProfile() == 4 ? 0 : EffectiveProfile());
+                SetPending(false);
+                UpdateStatus();
+            }
+            robloxWasRunning = running;
+        }
+
+        HMONITOR mon = g_enabled && canBlur ? GameMonitor() : nullptr;
+        static bool lastActive = false;
+        if ((mon != nullptr) != lastActive) { lastActive = mon != nullptr; Log(lastActive ? "game in front" : "game not in front"); }
+        static LONGLONG awaySince;
+        if (!mon) {   // no game in front: nothing on screen and nothing processed; the set-up is kept for a minute,
+                      // so switching back to the game brings the blur back at once
+            if (shown) { ShowWindow(g_overlay, SW_HIDE); shown = false; awaySince = now.QuadPart; }
+            if (g.dev && now.QuadPart - awaySince > g_freq.QuadPart * 60) FreeGpu();
+            MsgWaitForMultipleObjects(0, nullptr, FALSE, 100, QS_ALLINPUT);
+            continue;
+        }
+        if (!shown && g.dev && mon == g.monitor) {   // back to the game: start fresh from the next frame
+            g.havePrev = false;
+            ShowWindow(g_overlay, SW_SHOWNOACTIVATE);
+            SetWindowPos(g_overlay, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            shown = true;
+        }
+        if (mon != g.monitor) {
+            if (now.QuadPart < retryAt || !InitGpu(mon)) {
+                if (now.QuadPart >= retryAt) retryAt = now.QuadPart + g_freq.QuadPart * (failures < 5 ? 1 : 5);
+                failures++;
+                if (shown) { ShowWindow(g_overlay, SW_HIDE); shown = false; }
+                MsgWaitForMultipleObjects(0, nullptr, FALSE, 100, QS_ALLINPUT);
+                continue;
+            }
+            failures = 0;
+            shown = true;
+        }
+        if (!Step(8)) FreeGpu();   // capture lost (resolution change, secure desktop...): set up again
+    }
+
+    FreeGpu();
+    if (g_settings) DestroyWindow(g_settings);
+    Shell_NotifyIconW(NIM_DELETE, &g_tray);
+    DestroyWindow(g_overlay);
+    if (mutex) CloseHandle(mutex);
+    return 0;
+}
