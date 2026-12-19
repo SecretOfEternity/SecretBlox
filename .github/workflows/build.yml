@@ -54,6 +54,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Compila SecretBlox.app
         run: sh mac/build.sh
+      - name: Prova shader e movimento
+        run: mac/build/SecretBlox.app/Contents/MacOS/SecretBlox --selftest
       - uses: actions/upload-artifact@v4
         with:
           name: mac

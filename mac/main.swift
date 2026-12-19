@@ -299,6 +299,7 @@ final class Renderer {
         guard let lumaCur = lumaCur, let lumaPrev = lumaPrev, let mvRaw = mvRaw, let mvA = mvA, let mvB = mvB,
               let colorPrev = colorPrev, let cb = queue.makeCommandBuffer() else { return }
         let size = CGSize(width: w, height: h)
+        if layer.device == nil { layer.device = device }
         if layer.drawableSize != size { layer.drawableSize = size }
 
         if let enc = cb.makeComputeCommandEncoder() {
@@ -758,6 +759,95 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, SCStre
         r.process(pb, layer: metalLayer, amountPct: amount)
     }
 }
+
+// MARK: - Self test (run by the GitHub build): shaders, motion estimation and drawing on a synthetic frame pair
+
+func halfToFloat(_ h: UInt16) -> Float {
+    let sign: Float = (h & 0x8000) != 0 ? -1 : 1
+    let e = Int((h >> 10) & 0x1f), m = Float(h & 0x3ff)
+    if e == 0 { return sign * m * pow(2, -24) }
+    if e == 31 { return m == 0 ? sign * .infinity : .nan }
+    return sign * (1 + m / 1024) * pow(2, Float(e - 15))
+}
+
+func selfTest() -> Int32 {
+    guard MTLCreateSystemDefaultDevice() != nil else {
+        print("SELFTEST: no Metal device on this machine, skipped")
+        return 0
+    }
+    guard let r = Renderer() else {
+        print("SELFTEST FAILED: shaders did not compile (see ~/Library/Logs/SecretBlox.log)")
+        if let t = try? String(contentsOf: logURL, encoding: .utf8) { print(t) }
+        return 1
+    }
+    print("SELFTEST: shaders ok on \(r.device.name)")
+    let w = 640, h = 360, shift = 8
+    func makeFrame(_ offset: Int) -> CVPixelBuffer? {
+        var pb: CVPixelBuffer?
+        let attrs: [String: Any] = [kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
+                                    kCVPixelBufferMetalCompatibilityKey as String: true]
+        guard CVPixelBufferCreate(nil, w, h, kCVPixelFormatType_32BGRA, attrs as CFDictionary, &pb) == kCVReturnSuccess,
+              let p = pb else { return nil }
+        CVPixelBufferLockBaseAddress(p, [])
+        let base = CVPixelBufferGetBaseAddress(p)!.assumingMemoryBound(to: UInt8.self)
+        let stride = CVPixelBufferGetBytesPerRow(p)
+        for y in 0..<h {
+            for x in 0..<w {
+                // noise in 4x4 cells moving right by `offset`; the bottom 40 rows are a still "HUD"
+                let sx = y >= h - 40 ? x : x - offset
+                var v = UInt32(truncatingIfNeeded: ((sx >> 2) &* 73856093) ^ ((y >> 2) &* 19349663))
+                v = (v ^ (v >> 13)) &* 1274126177
+                let c = UInt8(truncatingIfNeeded: v >> 24)
+                let o = y * stride + x * 4
+                base[o] = c; base[o + 1] = c; base[o + 2] = c; base[o + 3] = 255
+            }
+        }
+        CVPixelBufferUnlockBaseAddress(p, [])
+        return p
+    }
+    let layer = CAMetalLayer()
+    layer.pixelFormat = .bgra8Unorm
+    layer.framebufferOnly = false
+    guard let a = makeFrame(0), let b = makeFrame(shift), let c = makeFrame(2 * shift) else {
+        print("SELFTEST FAILED: could not make test frames"); return 1
+    }
+    r.process(a, layer: layer, amountPct: 100)
+    r.process(b, layer: layer, amountPct: 100)
+    r.process(c, layer: layer, amountPct: 100)
+    guard let mv = r.mvA, let cb = r.queue.makeCommandBuffer(), let bl = cb.makeBlitCommandEncoder() else { return 1 }
+    let bpr = mv.width * 8
+    guard let buf = r.device.makeBuffer(length: bpr * mv.height, options: .storageModeShared) else { return 1 }
+    bl.copy(from: mv, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
+            sourceSize: MTLSize(width: mv.width, height: mv.height, depth: 1),
+            to: buf, destinationOffset: 0, destinationBytesPerRow: bpr, destinationBytesPerImage: bpr * mv.height)
+    bl.endEncoding()
+    cb.commit()
+    cb.waitUntilCompleted()
+    let px = buf.contents().assumingMemoryBound(to: UInt16.self)
+    let expected = Float(shift) / 4
+    var good = 0, total = 0, still = 0, stillTotal = 0
+    let hudRow = (h - 40) / 4 / 8 + 1
+    for y in 1..<(mv.height - 1) {
+        for x in 1..<(mv.width - 1) {
+            let i = (y * mv.width + x) * 4
+            let vx = halfToFloat(px[i]), vy = halfToFloat(px[i + 1])
+            if y >= hudRow {
+                stillTotal += 1
+                if abs(vx) < 0.5 && abs(vy) < 0.5 { still += 1 }
+            } else {
+                total += 1
+                if abs(vx - expected) < 0.5 && abs(vy) < 0.5 { good += 1 }
+            }
+        }
+    }
+    let movingOK = Double(good) / Double(max(total, 1))
+    print("SELFTEST: moving blocks with the right vector \(good)/\(total), still HUD blocks \(still)/\(stillTotal)")
+    if movingOK < 0.8 { print("SELFTEST FAILED: motion vectors are wrong"); return 1 }
+    print("SELFTEST PASSED")
+    return 0
+}
+
+if CommandLine.arguments.contains("--selftest") { exit(selfTest()) }
 
 let app = NSApplication.shared
 let delegate = AppDelegate()
