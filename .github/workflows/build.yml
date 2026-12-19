@@ -32,7 +32,7 @@ jobs:
       - name: Strumenti
         run: |
           sudo apt-get update
-          sudo apt-get install -y g++ pkg-config libpipewire-0.3-dev libwayland-dev libwayland-bin libegl-dev libgl-dev libopengl-dev libglib2.0-dev
+          sudo apt-get install -y g++ pkg-config libpipewire-0.3-dev libspa-0.2-dev libwayland-dev libwayland-bin libegl-dev libgl-dev libopengl-dev libglib2.0-dev
       - name: Compila e prepara il pacchetto
         run: |
           sh linux/sorgente/build.sh
