@@ -843,7 +843,7 @@ func selfTest() -> Int32 {
     }
     print("SELFTEST: shaders ok on \(r.device.name)")
     let w = 640, h = 360, shift = 8
-    func makeFrame(_ offset: Int) -> CVPixelBuffer? {
+    func makeFrame(_ offset: Int, dim: Bool = false) -> CVPixelBuffer? {
         var pb: CVPixelBuffer?
         let attrs: [String: Any] = [kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
                                     kCVPixelBufferMetalCompatibilityKey as String: true]
@@ -858,7 +858,7 @@ func selfTest() -> Int32 {
                 let sx = y >= h - 40 ? x : x - offset
                 var v = UInt32(truncatingIfNeeded: ((sx >> 2) &* 73856093) ^ ((y >> 2) &* 19349663))
                 v = (v ^ (v >> 13)) &* 1274126177
-                let c = UInt8(truncatingIfNeeded: v >> 24)
+                let c = dim ? UInt8(truncatingIfNeeded: (v >> 24) * 7 / 10) : UInt8(truncatingIfNeeded: v >> 24)
                 let o = y * stride + x * 4
                 base[o] = c; base[o + 1] = c; base[o + 2] = c; base[o + 3] = 255
             }
@@ -909,7 +909,7 @@ func selfTest() -> Int32 {
     // over them) while the scene around them gets blurred.
     func rainX(_ frame: Int) -> [Int] { (0..<24).map { (($0 * 7919 + frame * 104729) % (w - 20)) + 10 } }
     func makeRainFrame(_ offset: Int, _ frame: Int) -> CVPixelBuffer? {
-        guard let p = makeFrame(offset) else { return nil }
+        guard let p = makeFrame(offset, dim: true) else { return nil }   // a scene darker than the rain, like real rain
         CVPixelBufferLockBaseAddress(p, [])
         let base = CVPixelBufferGetBaseAddress(p)!.assumingMemoryBound(to: UInt8.self)
         let stride = CVPixelBufferGetBytesPerRow(p)
