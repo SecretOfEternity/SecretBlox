@@ -25,8 +25,8 @@ jobs:
           path: windows/SecretBlox-Setup.exe
 
   linux:
-    # Ubuntu 22.04: il programma compilato qui gira anche sulle distribuzioni meno recenti
-    runs-on: ubuntu-22.04
+    # compilato su Ubuntu 24.04 ma richiede solo glibc 2.34: gira sulle distribuzioni dal 2021 in poi
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Strumenti
@@ -37,6 +37,7 @@ jobs:
         run: |
           sh linux/sorgente/build.sh
           strip linux/sorgente/secretblox
+          objdump -T linux/sorgente/secretblox | grep -oE "GLIBC_[0-9.]+" | sort -V | tail -1
           mkdir -p out/SecretBlox-Linux
           cp -r linux/. out/SecretBlox-Linux/
           rm -rf out/SecretBlox-Linux/sorgente/build out/SecretBlox-Linux/sorgente/secretblox
