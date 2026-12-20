@@ -106,76 +106,138 @@ kernel void softLuma(texture2d<float, access::read> src [[texture(0)]],
     dst.write(float4(s / wsum, 0, 0, 1), gid);
 }
 
-// Step 2: for each candidate shift (dx, dy) in -12..12 at 1/8 size, the difference over the whole picture, in 8 slices
-// of rows side by side (25 x 8 wide) so the GPU works on them in parallel; globalSum adds them up.
+// Step 2: the camera's motion in 4 x 3 zones (Roblox's camera turns around the character, so the motion differs from
+// one part of the screen to another): for each zone and shift (dx, dy) in -12..12 at 1/8 size, the mean difference
+// over the zone. 25 x 25 shifts per zone, zones side by side (100 x 75).
+#define GRID_X 4
+#define GRID_Y 3
 kernel void globalSad(texture2d<float, access::read> cur [[texture(0)]],
                       texture2d<float, access::read> prev [[texture(1)]],
                       texture2d<float, access::write> dst [[texture(2)]],
                       uint2 gid [[thread_position_in_grid]]) {
-    if (gid.x >= 25 * 8 || gid.y >= 25) return;
-    int k = int(gid.x) / 25;
-    int2 d = int2(int(gid.x) - k * 25, int(gid.y)) - 12;
+    if (gid.x >= 25 * GRID_X || gid.y >= 25 * GRID_Y) return;
+    int2 zone = int2(gid) / 25;
+    int2 d = int2(gid) - zone * 25 - 12;
     int2 sz = int2(cur.get_width(), cur.get_height());
-    int st = max(1, int(ceil(sqrt(float(sz.x * sz.y) / 8000.0))));
+    int2 z0 = zone * sz / int2(GRID_X, GRID_Y), z1 = (zone + 1) * sz / int2(GRID_X, GRID_Y);
+    int st = max(1, int(ceil(sqrt(float((z1.x - z0.x) * (z1.y - z0.y)) / 3000.0))));
     float s = 0, n = 0;
-    for (int y = max(0, d.y) + k * st; y < min(sz.y, sz.y + d.y); y += 8 * st)
-        for (int x = max(0, d.x); x < min(sz.x, sz.x + d.x); x += st) {
+    for (int y = max(z0.y, d.y); y < min(z1.y, sz.y + d.y); y += st)
+        for (int x = max(z0.x, d.x); x < min(z1.x, sz.x + d.x); x += st) {
             s += abs(cur.read(uint2(x, y)).r - prev.read(uint2(int2(x, y) - d)).r);
             n += 1;
         }
-    dst.write(float4(s, n, 0, 0), gid);
+    dst.write(float4(n > 0 ? s / n : 0, 0, 0, 1), gid);
 }
 
-kernel void globalSum(texture2d<float, access::read> slices [[texture(0)]],
-                      texture2d<float, access::write> dst [[texture(1)]],
-                      uint2 gid [[thread_position_in_grid]]) {
-    if (gid.x >= 25 || gid.y >= 25) return;
-    float2 t = float2(0);
-    for (uint k = 0; k < 8; k++) t += slices.read(uint2(gid.x + 25 * k, gid.y)).xy;
-    dst.write(float4(t.y > 0 ? t.x / t.y : 0, 0, 0, 1), gid);
-}
-
-// Step 3: the best shift (sub-pixel) and how sure it is (z). Ties go to the shift closest to last frame's (gprev).
+// Step 3, one thread per zone: its best shift (sub-pixel) and how sure it is (z). Ties go to the shift closest to the
+// zone's motion in the last frame (gprev).
 static float G(texture2d<float, access::read> t, int2 i) { return t.read(uint2(i)).r; }
-kernel void globalPick(texture2d<float, access::read> sad [[texture(0)]],
+kernel void globalPick(texture2d<float, access::read> sadAll [[texture(0)]],
                        texture2d<float, access::read> gprev [[texture(1)]],
                        texture2d<float, access::write> dst [[texture(2)]],
                        uint2 gid [[thread_position_in_grid]]) {
-    if (gid.x > 0 || gid.y > 0) return;
+    if (gid.x >= uint(GRID_X) || gid.y >= uint(GRID_Y)) return;
+    int2 zo = int2(gid) * 25;
+
     float b = 1e9;
     int2 bi = int2(12);
     for (int y = 0; y < 25; y++)
         for (int x = 0; x < 25; x++)
-            if (G(sad, int2(x, y)) < b) { b = G(sad, int2(x, y)); bi = int2(x, y); }
+            if (G(sadAll, zo + int2(x, y)) < b) { b = G(sadAll, zo + int2(x, y)); bi = int2(x, y); }
     float mx = 0, my = 0;
-    for (int k = 0; k < 25; k++) { mx += G(sad, int2(k, bi.y)); my += G(sad, int2(bi.x, k)); }
+    for (int k = 0; k < 25; k++) { mx += G(sadAll, zo + int2(k, bi.y)); my += G(sadAll, zo + int2(bi.x, k)); }
     mx /= 25.0;
     my /= 25.0;
     float tol = 0.05 * max(min(mx, my) - b, 0.0);
-    float4 prev = gprev.read(uint2(0));
+    float4 prev = gprev.read(gid);
     float2 ref = prev.z > 0.3 ? prev.xy : float2(0);
     float bestD = 1e9;
     int2 pick = bi;
     for (int y = 0; y < 25; y++)
         for (int x = 0; x < 25; x++) {
-            float sv = G(sad, int2(x, y));
+            float sv = G(sadAll, zo + int2(x, y));
             if (sv > b + tol) continue;
             float dd = length(float2(x - 12, y - 12) - ref) + sv / max(b + tol, 1e-6) * 1e-3;
             if (dd < bestD) { bestD = dd; pick = int2(x, y); }
         }
     bi = pick;
-    float b0 = G(sad, bi);
+    float b0 = G(sadAll, zo + bi);
     float2 sub = float2(0);
     if (bi.x > 0 && bi.x < 24) {
-        float l = G(sad, bi - int2(1, 0)), r = G(sad, bi + int2(1, 0)), dn = 2.0 * (max(l, r) - b0);
+        float l = G(sadAll, zo + bi - int2(1, 0)), r = G(sadAll, zo + bi + int2(1, 0)), dn = 2.0 * (max(l, r) - b0);
         if (dn > 1e-6) sub.x = clamp((l - r) / dn, -0.5, 0.5);
     }
     if (bi.y > 0 && bi.y < 24) {
-        float u = G(sad, bi - int2(0, 1)), w = G(sad, bi + int2(0, 1)), dn = 2.0 * (max(u, w) - b0);
+        float u = G(sadAll, zo + bi - int2(0, 1)), w = G(sadAll, zo + bi + int2(0, 1)), dn = 2.0 * (max(u, w) - b0);
         if (dn > 1e-6) sub.y = clamp((u - w) / dn, -0.5, 0.5);
     }
     float cx = mx > 1e-5 ? (mx - b0) / mx : 0.0, cy = my > 1e-5 ? (my - b0) / my : 0.0;
     dst.write(float4(float2(bi - 12) + sub, saturate(min(cx, cy) * 2.5), 0), gid);
+}
+
+// Step 4: the zones' motions made into one smooth motion: a fit of shift + rotation + zoom + tilt through them (what a
+// turning, moving camera does), robust to zones that got it wrong. A zone that agrees keeps its own motion (parallax),
+// one that does not, or is unsure, takes the fit's.
+static float Det3(float3 a, float3 b, float3 c) { return dot(a, cross(b, c)); }
+kernel void globalFit(texture2d<float, access::read> zones [[texture(0)]],
+                      texture2d<float, access::write> dst [[texture(1)]],
+                      uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x > 0 || gid.y > 0) return;
+    float2 v[GRID_X * GRID_Y], q[GRID_X * GRID_Y];
+    float c[GRID_X * GRID_Y], w[GRID_X * GRID_Y];
+    float csum = 0;
+    for (int k = 0; k < GRID_X * GRID_Y; k++) {
+        int2 z = int2(k % GRID_X, k / GRID_X);
+        float4 t = zones.read(uint2(z));
+        v[k] = t.xy; c[k] = t.z; w[k] = t.z;
+        q[k] = (float2(z) + 0.5) / float2(GRID_X, GRID_Y) - 0.5;
+        csum += t.z;
+    }
+    float3 ax = float3(0), ay = float3(0);
+    bool fit = csum >= 2.0;
+    for (int it = 0; it < 4 && fit; it++) {
+        float3 m0 = 0, m1 = 0, m2 = 0, bx = 0, by = 0;
+        for (int k = 0; k < GRID_X * GRID_Y; k++) {
+            float3 f = float3(1.0, q[k]);
+            m0 += w[k] * f.x * f; m1 += w[k] * f.y * f; m2 += w[k] * f.z * f;
+            bx += w[k] * v[k].x * f; by += w[k] * v[k].y * f;
+        }
+        float dt = Det3(m0, m1, m2);
+        if (abs(dt) < 1e-6) {
+            if (m0.x < 1e-4) { fit = false; break; }
+            ax = float3(bx.x / m0.x, 0, 0);
+            ay = float3(by.x / m0.x, 0, 0);
+        } else {
+            ax = float3(Det3(bx, m1, m2), Det3(m0, bx, m2), Det3(m0, m1, bx)) / dt;
+            ay = float3(Det3(by, m1, m2), Det3(m0, by, m2), Det3(m0, m1, by)) / dt;
+        }
+        for (int k = 0; k < GRID_X * GRID_Y; k++) {
+            float3 f = float3(1.0, q[k]);
+            float e = length(v[k] - float2(dot(ax, f), dot(ay, f))) / 1.5;
+            w[k] = c[k] / (1.0 + e * e);
+        }
+    }
+    float wsum = 0;
+    for (int k = 0; k < GRID_X * GRID_Y; k++) wsum += w[k];
+    for (int k = 0; k < GRID_X * GRID_Y; k++) {
+        float4 o = float4(v[k], c[k], 0);
+        if (fit) {
+            float3 f = float3(1.0, q[k]);
+            float2 mdl = float2(dot(ax, f), dot(ay, f));
+            if (!(c[k] > 0.3 && length(v[k] - mdl) < 2.0)) o = float4(mdl, saturate(wsum / 4.0), 0);
+        }
+        dst.write(o, uint2(k % GRID_X, k / GRID_X));
+    }
+}
+
+// the camera's motion at a spot of the screen (0..1 coordinates): interpolated between the zones' centres
+static float4 GlobalAt(texture2d<float, access::read> t, float2 uv) {
+    float2 f = clamp(uv * float2(GRID_X, GRID_Y) - 0.5, float2(0), float2(GRID_X - 1, GRID_Y - 1));
+    int2 i = min(int2(f), int2(GRID_X - 2, GRID_Y - 2));
+    float2 a = f - float2(i);
+    return mix(mix(t.read(uint2(i)), t.read(uint2(i + int2(1, 0))), a.x),
+               mix(t.read(uint2(i + int2(0, 1))), t.read(uint2(i + int2(1, 1))), a.x), a.y);
 }
 
 // mean difference of a block against the previous frame offset by d (whole and fractional quarter-size pixels)
@@ -230,7 +292,7 @@ kernel void motion(texture2d<float, access::read> cur [[texture(0)]],
     for (int i = 0; i < BS * BS; i++) contrast += abs(blk[i] - mean);
     contrast /= float(BS * BS);
     // cur(p) ~ prev(p + d): the content moved by -d. The camera's motion as such an offset:
-    float4 g = gmv.read(uint2(0));
+    float4 g = GlobalAt(gmv, (float2(base) + BS * 0.5) / float2(W, H));   // gmv: the zones' fit
     float2 gd = -g.xy * 2.0 * g.z;   // (found at 1/8 size)
     bool useG = dot(gd, gd) > 1e-4;
     if (contrast < 0.01) { mv.write(float4(-gd, 0, 0), gid); return; }
@@ -411,7 +473,7 @@ final class Renderer {
     let psoSmooth: MTLComputePipelineState
     let psoSoft: MTLComputePipelineState
     let psoGSad: MTLComputePipelineState
-    let psoGSum: MTLComputePipelineState
+    let psoGFit: MTLComputePipelineState
     let psoGPick: MTLComputePipelineState
     let psoDraw: MTLRenderPipelineState
     var lumaCur: MTLTexture?
@@ -421,8 +483,8 @@ final class Renderer {
     var mvB: MTLTexture?
     var softCur: MTLTexture?    // 1/8-size smoothed luma for the camera's overall motion (swapped like the luma)
     var softPrev: MTLTexture?
-    var glob: MTLTexture?       // how well each of 25 x 25 overall shifts matches
-    var globSlices: MTLTexture? // ... in 8 slices of rows (sum, count)
+    var glob: MTLTexture?       // the camera's motion in 4 x 3 zones: how well each of 25 x 25 shifts matches
+    var gfit: MTLTexture?       // ... the zones' motions made into one smooth motion
     var gmvA: MTLTexture?       // the camera's motion: last frame's, this frame's
     var gmvB: MTLTexture?
     var colorPrev: MTLTexture?
@@ -448,7 +510,7 @@ final class Renderer {
             psoSmooth = try dev.makeComputePipelineState(function: lib.makeFunction(name: "smoothMV")!)
             psoSoft = try dev.makeComputePipelineState(function: lib.makeFunction(name: "softLuma")!)
             psoGSad = try dev.makeComputePipelineState(function: lib.makeFunction(name: "globalSad")!)
-            psoGSum = try dev.makeComputePipelineState(function: lib.makeFunction(name: "globalSum")!)
+            psoGFit = try dev.makeComputePipelineState(function: lib.makeFunction(name: "globalFit")!)
             psoGPick = try dev.makeComputePipelineState(function: lib.makeFunction(name: "globalPick")!)
             let rd = MTLRenderPipelineDescriptor()
             rd.vertexFunction = lib.makeFunction(name: "vsMain")
@@ -470,14 +532,14 @@ final class Renderer {
         return device.makeTexture(descriptor: d)
     }
 
-    // a 1x1 picture that starts at zero (no camera motion known yet)
-    func makeZeroPixel() -> MTLTexture? {
-        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: 1, height: 1, mipmapped: false)
+    // the zones' motions, starting at zero (no camera motion known yet)
+    func makeZeroZones() -> MTLTexture? {
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: 4, height: 3, mipmapped: false)
         d.usage = [.shaderRead, .shaderWrite]
         d.storageMode = .managed
         guard let t = device.makeTexture(descriptor: d) else { return nil }
-        var zero = [UInt16](repeating: 0, count: 4)
-        t.replace(region: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0, withBytes: &zero, bytesPerRow: 8)
+        var zero = [UInt16](repeating: 0, count: 4 * 4 * 3)
+        t.replace(region: MTLRegionMake2D(0, 0, 4, 3), mipmapLevel: 0, withBytes: &zero, bytesPerRow: 4 * 8)
         return t
     }
 
@@ -495,10 +557,10 @@ final class Renderer {
         colorPrev = makeTex(.bgra8Unorm, w, h)
         softCur = makeTex(.r16Float, (lw + 1) / 2, (lh + 1) / 2)
         softPrev = makeTex(.r16Float, (lw + 1) / 2, (lh + 1) / 2)
-        glob = makeTex(.r32Float, 25, 25)
-        globSlices = makeTex(.rg32Float, 25 * 8, 25)
-        gmvA = makeZeroPixel()
-        gmvB = makeZeroPixel()
+        glob = makeTex(.r32Float, 25 * 4, 25 * 3)
+        gfit = makeTex(.rgba16Float, 4, 3)
+        gmvA = makeZeroZones()
+        gmvB = makeZeroZones()
         hasPrev = false
         log("capture \(w)x\(h), motion field \(bw)x\(bh)")
     }
@@ -519,7 +581,7 @@ final class Renderer {
               let cvt = cvTex, let cur = CVMetalTextureGetTexture(cvt) else { return }
         ensure(w, h)
         guard let lumaCur = lumaCur, let lumaPrev = lumaPrev, let mvRaw = mvRaw, let mvA = mvA, let mvB = mvB,
-              let softCur = softCur, let softPrev = softPrev, let glob = glob, let globSlices = globSlices, let gmvA = gmvA, let gmvB = gmvB,
+              let softCur = softCur, let softPrev = softPrev, let glob = glob, let gfit = gfit, let gmvA = gmvA, let gmvB = gmvB,
               let colorPrev = colorPrev, let cb = queue.makeCommandBuffer() else { return }
         let size = CGSize(width: w, height: h)
         if layer.device == nil { layer.device = device }
@@ -539,20 +601,20 @@ final class Renderer {
                 // the camera's overall motion first: it guides the search, so repetitive textures do not tear
                 enc.setTexture(softCur, index: 0)
                 enc.setTexture(softPrev, index: 1)
-                enc.setTexture(globSlices, index: 2)
-                dispatch(enc, psoGSad, 25 * 8, 25)
-                enc.setTexture(globSlices, index: 0)
-                enc.setTexture(glob, index: 1)
-                dispatch(enc, psoGSum, 25, 25)
+                enc.setTexture(glob, index: 2)
+                dispatch(enc, psoGSad, 25 * 4, 25 * 3)
                 enc.setTexture(glob, index: 0)
                 enc.setTexture(gmvA, index: 1)
                 enc.setTexture(gmvB, index: 2)
-                dispatch(enc, psoGPick, 1, 1)
+                dispatch(enc, psoGPick, 4, 3)
+                enc.setTexture(gmvB, index: 0)
+                enc.setTexture(gfit, index: 1)
+                dispatch(enc, psoGFit, 1, 1)
                 enc.setTexture(lumaCur, index: 0)
                 enc.setTexture(lumaPrev, index: 1)
                 enc.setTexture(mvRaw, index: 2)
                 enc.setTexture(mvA, index: 3)
-                enc.setTexture(gmvB, index: 4)
+                enc.setTexture(gfit, index: 4)
                 dispatch(enc, psoMotion, mvRaw.width, mvRaw.height)
                 enc.setTexture(mvRaw, index: 0)
                 enc.setTexture(mvA, index: 1)
@@ -685,7 +747,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, SCStre
     }
 
     func applicationDidFinishLaunching(_ note: Notification) {
-        log("SecretBlox 1.6 started (macOS \(ProcessInfo.processInfo.operatingSystemVersionString))")
+        log("SecretBlox 1.7 started (macOS \(ProcessInfo.processInfo.operatingSystemVersionString))")
         renderer = Renderer()
         if renderer == nil { statusText = T("Errore: Metal non disponibile", "Error: Metal not available") }
 

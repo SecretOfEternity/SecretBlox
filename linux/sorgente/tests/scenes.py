@@ -60,6 +60,40 @@ def fence(name, speed=26):
         cv2.imwrite(f"{d}/rain{f:03d}.png", np.zeros((H, W), np.uint8))
     np.savetxt(f"{d}/true.txt", -np.array(true))
 
+def spin(name):
+    # a field of flowers seen from above while the camera turns around the player: every point turns around one spot
+    # of the screen, so the motion differs everywhere (one overall shift is wrong), and the flowers all look alike
+    d = f"{out}/{name}"; os.makedirs(d + "/in", exist_ok=True); os.makedirs(d + "/out", exist_ok=True)
+    r2 = np.random.default_rng(3)
+    S = 1600
+    tex = np.zeros((S, S, 3), np.uint8); tex[:] = (40, 150, 40)
+    for y in range(0, S, 22):
+        pts = np.array([[x, y + (6 if (x // 22) % 2 else 0)] for x in range(0, S + 22, 22)], np.int32)
+        cv2.polylines(tex, [pts], False, (34, 128, 34), 3, cv2.LINE_AA)
+    for gy in range(0, S, 60):
+        for gx in range(0, S, 60):
+            x, y = gx + r2.integers(-10, 10), gy + r2.integers(-10, 10)
+            col = [(250, 250, 250)] * 6 + [(40, 40, 220), (220, 90, 40)]
+            col = col[r2.integers(0, len(col))]
+            for a in range(5):
+                ang = a * 2 * np.pi / 5 + r2.uniform(0, 1)
+                cv2.circle(tex, (int(x + 9 * np.cos(ang)), int(y + 9 * np.sin(ang))), 7, col, -1, cv2.LINE_AA)
+            cv2.circle(tex, (x, y), 4, (40, 220, 250), -1, cv2.LINE_AA)
+    c = np.array([W / 2, H * 0.55])
+    th, dths = 0.0, []
+    for f in range(N):
+        dth = np.radians(1.0 + 3.0 * abs(np.sin(f / 4.0)))
+        th += dth
+        R = np.array([[np.cos(th), -np.sin(th)], [np.sin(th), np.cos(th)]])
+        A = np.hstack([R, (np.array([S / 2, S / 2]) - R @ c)[:, None]])
+        img = cv2.warpAffine(tex, A, (W, H), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP)
+        cv2.rectangle(img, (0, 0), (W, 34), (30, 30, 40), -1)
+        cv2.imwrite(f"{d}/in/f{f:03d}.ppm", img)
+        cv2.imwrite(f"{d}/rain{f:03d}.png", np.zeros((H, W), np.uint8))
+        dths.append(dth)
+    np.savetxt(f"{d}/turn.txt", [c[0], c[1]] + dths)
+
 scene("pan", False, False)
 scene("rain", True, True)
 fence("fence")
+spin("spin")

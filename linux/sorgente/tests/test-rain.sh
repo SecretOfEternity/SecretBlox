@@ -14,5 +14,6 @@ ICD=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json 2>/dev/null | head -1)
 [ -n "$ICD" ] && export VK_ICD_FILENAMES="$ICD"
 for s in pan rain; do "$W/vkharness" "$W/$s/in" "$W/$s/out" 14 200; done
 SBH_MV=-4 "$W/vkharness" "$W/fence/in" "$W/fence/out" 14 200
+SBH_MV=-5 "$W/vkharness" "$W/spin/in" "$W/spin/out" 14 200
 python3 "$T/measure.py" "$W"
 rm -rf "$W"

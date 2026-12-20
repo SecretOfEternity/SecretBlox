@@ -176,7 +176,7 @@ int main(int argc, char** argv) {
         int mvAt = getenv("SBH_MV") ? atoi(getenv("SBH_MV")) : 1 << 30;
         if (mvAt == i || (mvAt < 0 && i >= -mvAt)) {
             int fw = (int)((s->frameNo - 1) & 1);
-            Img* mvs[7] = {&s->motion[0], &s->fin[fw], &s->dil, &s->gmv[fw], &s->motion[1], &s->motion[2], &s->motion[3]};
+            Img* mvs[7] = {&s->motion[0], &s->fin[fw], &s->dil, &s->gfit, &s->motion[1], &s->motion[2], &s->motion[3]};
             const char* names[7] = {"mv-fine", "mv-final", "mv-dilated", "mv-global", "mv-l1", "mv-l2", "mv-l3"};
             for (int k = 0; k < 7; k++) {
                 Img& m = *mvs[k];

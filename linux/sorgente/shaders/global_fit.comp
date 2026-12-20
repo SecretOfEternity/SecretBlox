@@ -1,0 +1,61 @@
+layout(set = 0, binding = 4, rgba16f) uniform writeonly image2D outImg;
+// The zones' motions (t0) made into one smooth motion: a fit of shift + rotation + zoom + tilt through them (what a
+// turning, moving camera does), robust to zones that got it wrong (weights shrink with the distance from the fit).
+// A zone that agrees with the fit keeps its own motion (parallax: near and far things move differently); one that
+// does not, or is unsure, takes the fit's. Output per zone: motion (1/8-size pixels), confidence.
+void main() {
+    ivec2 p = Pix();
+    if (Outside(p) || p != ivec2(0)) return;
+    const int N = GRID_X * GRID_Y;
+    vec2 v[N], q[N];
+    float c[N], w[N];
+    float csum = 0.0;
+    for (int k = 0; k < N; k++) {
+        ivec2 z = ivec2(k % GRID_X, k / GRID_X);
+        vec4 t = texelFetch(t0, z, 0);
+        v[k] = t.xy;
+        c[k] = t.z;
+        w[k] = t.z;
+        q[k] = (vec2(z) + 0.5) / vec2(GRID_X, GRID_Y) - 0.5;
+        csum += t.z;
+    }
+    vec3 ax = vec3(0.0), ay = vec3(0.0);   // motion = a.x + a.y * qx + a.z * qy
+    bool fit = csum >= 2.0;
+    for (int it = 0; it < 4 && fit; it++) {
+        mat3 m = mat3(0.0);
+        vec3 bx = vec3(0.0), by = vec3(0.0);
+        for (int k = 0; k < N; k++) {
+            vec3 f = vec3(1.0, q[k]);
+            m += w[k] * outerProduct(f, f);
+            bx += w[k] * v[k].x * f;
+            by += w[k] * v[k].y * f;
+        }
+        if (abs(determinant(m)) < 1e-6) {   // too few zones to fit a slope: a plain average
+            float ws = m[0][0];
+            if (ws < 1e-4) { fit = false; break; }
+            ax = vec3(bx.x / ws, 0.0, 0.0);
+            ay = vec3(by.x / ws, 0.0, 0.0);
+        } else {
+            mat3 inv = inverse(m);
+            ax = inv * bx;
+            ay = inv * by;
+        }
+        for (int k = 0; k < N; k++) {
+            vec2 r = v[k] - vec2(dot(ax, vec3(1.0, q[k])), dot(ay, vec3(1.0, q[k])));
+            float e = length(r) / 1.5;
+            w[k] = c[k] / (1.0 + e * e);
+        }
+    }
+    float wsum = 0.0;
+    for (int k = 0; k < N; k++) wsum += w[k];
+    float fconf = clamp(wsum / 4.0, 0.0, 1.0);
+    for (int k = 0; k < N; k++) {
+        ivec2 z = ivec2(k % GRID_X, k / GRID_X);
+        vec4 o = vec4(v[k], c[k], 0.0);
+        if (fit) {
+            vec2 mdl = vec2(dot(ax, vec3(1.0, q[k])), dot(ay, vec3(1.0, q[k])));
+            if (!(c[k] > 0.3 && length(v[k] - mdl) < 2.0)) o = vec4(mdl, fconf, 0.0);
+        }
+        imageStore(outImg, z, o);
+    }
+}

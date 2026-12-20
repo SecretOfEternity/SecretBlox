@@ -308,30 +308,28 @@ float LumaSoft(float4 pos : SV_Position) : SV_Target {
     return s / wsum;
 }
 
-// The camera's overall motion, step 1: for each candidate shift (dx, dy) in -12..12 (at 1/8 size, so up to 96 px a
-// frame), the difference over the whole picture (t0 this frame, t1 the previous one, both from LumaSoft). Big things
-// (posts, signs, edges) decide it, so fine repeating textures that fool small blocks follow the camera.
-// 8 slices of rows side by side (25 x 8 pixels wide), so the GPU works on them in parallel; GlobalSum adds them up.
-float2 Global(float4 pos : SV_Position) : SV_Target {
+// The camera's motion, measured in 4 x 3 zones of the picture (Roblox's camera turns around the character, so the
+// motion differs from one part of the screen to another). Step 1: for each zone and each candidate shift (dx, dy) in
+// -12..12 (at 1/8 size, so up to 96 px a frame), the mean difference over the zone (t0 this frame, t1 the previous
+// one, both from LumaSoft). Big things (posts, signs, edges, the arrangement of flowers) decide it, so fine repetitive
+// textures that fool small blocks follow the camera. 25 x 25 shifts per zone, zones side by side (100 x 75).
+#define GRID_X 4
+#define GRID_Y 3
+float Global(float4 pos : SV_Position) : SV_Target {
     int2 ip = int2(pos.xy);
-    int k = ip.x / 25;
-    int2 d = int2(ip.x - k * 25, ip.y) - 12;
+    int2 zone = ip / 25;
+    int2 d = ip - zone * 25 - 12;
     int2 sz = int2(srcSize);
-    int st = max(1, (int)ceil(sqrt(sz.x * sz.y / 8000.0)));   // big screens: every 2nd/3rd... pixel (it is smooth)
+    int2 z0 = zone * sz / int2(GRID_X, GRID_Y), z1 = (zone + 1) * sz / int2(GRID_X, GRID_Y);
+    // big screens: every 2nd/3rd... pixel (the picture is smooth here), about 3000 per shift at most
+    int st = max(1, (int)ceil(sqrt((z1.x - z0.x) * (z1.y - z0.y) / 3000.0)));
     float s = 0, n = 0;
-    [loop] for (int y = max(0, d.y) + k * st; y < min(sz.y, sz.y + d.y); y += 8 * st)
-        [loop] for (int x = max(0, d.x); x < min(sz.x, sz.x + d.x); x += st) {
+    [loop] for (int y = max(z0.y, d.y); y < min(z1.y, sz.y + d.y); y += st)
+        [loop] for (int x = max(z0.x, d.x); x < min(z1.x, sz.x + d.x); x += st) {
             s += abs(t0.Load(int3(x, y, 0)).r - t1.Load(int3(int2(x, y) - d, 0)).r);
             n += 1;
         }
-    return float2(s, n);
-}
-
-float GlobalSum(float4 pos : SV_Position) : SV_Target {
-    int2 ip = int2(pos.xy);
-    float2 t = float2(0, 0);
-    [unroll] for (int k = 0; k < 8; k++) t += t0.Load(int3(ip.x + 25 * k, ip.y, 0)).xy;
-    return t.y > 0 ? t.x / t.y : 0;
+    return n > 0 ? s / n : 0;
 }
 
 // 1 if this frame's picture differs at all from the previous one's (t0, t1: 1/32-size grey), else 0. Repeats happen
@@ -344,10 +342,12 @@ float FrameDiff(float4 pos : SV_Position) : SV_Target {
     return 0;
 }
 
-// Step 2: the best of the 25 x 25 shifts (t0), sub-pixel, and how sure it is (z: 0 = no clear overall motion).
-// t1 = the previous frame's result: when several shifts match equally well, the one closest to it wins.
-float G(int2 i) { return t0.Load(int3(i, 0)).r; }
+// Step 2, one pixel per zone: the best of its 25 x 25 shifts (t0), sub-pixel, and how sure it is (z: 0 = unclear).
+// t1 = the zones' result of the previous frame: when several shifts match equally well, the one closest to it wins.
+static int2 gZone;
+float G(int2 i) { return t0.Load(int3(gZone * 25 + i, 0)).r; }
 float4 GlobalPick(float4 pos : SV_Position) : SV_Target {
+    gZone = int2(pos.xy);
     float b = 1e9;
     int2 bi = int2(12, 12);
     [loop] for (int y = 0; y < 25; y++)
@@ -358,7 +358,7 @@ float4 GlobalPick(float4 pos : SV_Position) : SV_Target {
     mx /= 25.0;
     my /= 25.0;
     float tol = 0.05 * max(min(mx, my) - b, 0.0);
-    float4 prev = t1.Load(int3(0, 0, 0));
+    float4 prev = t1.Load(int3(gZone, 0));
     float2 ref = prev.z > 0.3 ? prev.xy : float2(0, 0);
     float bestD = 1e9;
     int2 pick = bi;
@@ -384,6 +384,73 @@ float4 GlobalPick(float4 pos : SV_Position) : SV_Target {
     float cx = mx > 1e-5 ? (mx - b0) / mx : 0.0, cy = my > 1e-5 ? (my - b0) / my : 0.0;
     float conf = saturate(min(cx, cy) * 2.5);
     return float4(float2(bi - 12) + sub, conf, 0);
+}
+
+// Step 3: the zones' motions (t0) made into one smooth motion: a fit of shift + rotation + zoom + tilt through them
+// (what a turning, moving camera does), robust to zones that got it wrong (weights shrink with the distance from the
+// fit). A zone that agrees with the fit keeps its own motion (near and far things move differently); one that does
+// not, or is unsure, takes the fit's. One pixel per zone (each works the small fit out itself).
+float Det3(float3 a, float3 b, float3 c) { return dot(a, cross(b, c)); }
+float4 GlobalFit(float4 pos : SV_Position) : SV_Target {
+    int2 me = int2(pos.xy);
+    float2 v[GRID_X * GRID_Y], q[GRID_X * GRID_Y];
+    float c[GRID_X * GRID_Y], w[GRID_X * GRID_Y];
+    float csum = 0;
+    [unroll] for (int k = 0; k < GRID_X * GRID_Y; k++) {
+        int2 z = int2(k % GRID_X, k / GRID_X);
+        float4 t = t0.Load(int3(z, 0));
+        v[k] = t.xy;
+        c[k] = t.z;
+        w[k] = t.z;
+        q[k] = (float2(z) + 0.5) / float2(GRID_X, GRID_Y) - 0.5;
+        csum += t.z;
+    }
+    float3 ax = float3(0, 0, 0), ay = float3(0, 0, 0);   // motion = a.x + a.y * qx + a.z * qy
+    bool fit = csum >= 2.0;
+    [loop] for (int it = 0; it < 4 && fit; it++) {
+        float3 m0 = 0, m1 = 0, m2 = 0, bx = 0, by = 0;   // the normal equations (columns of a symmetric matrix)
+        [unroll] for (int k2 = 0; k2 < GRID_X * GRID_Y; k2++) {
+            float3 f = float3(1.0, q[k2]);
+            m0 += w[k2] * f.x * f;
+            m1 += w[k2] * f.y * f;
+            m2 += w[k2] * f.z * f;
+            bx += w[k2] * v[k2].x * f;
+            by += w[k2] * v[k2].y * f;
+        }
+        float dt = Det3(m0, m1, m2);
+        if (abs(dt) < 1e-6) {   // too few zones to fit a slope: a plain average
+            if (m0.x < 1e-4) { fit = false; break; }
+            ax = float3(bx.x / m0.x, 0, 0);
+            ay = float3(by.x / m0.x, 0, 0);
+        } else {   // Cramer's rule
+            ax = float3(Det3(bx, m1, m2), Det3(m0, bx, m2), Det3(m0, m1, bx)) / dt;
+            ay = float3(Det3(by, m1, m2), Det3(m0, by, m2), Det3(m0, m1, by)) / dt;
+        }
+        [unroll] for (int k3 = 0; k3 < GRID_X * GRID_Y; k3++) {
+            float3 f = float3(1.0, q[k3]);
+            float e = length(v[k3] - float2(dot(ax, f), dot(ay, f))) / 1.5;
+            w[k3] = c[k3] / (1.0 + e * e);
+        }
+    }
+    float wsum = 0;
+    [unroll] for (int k4 = 0; k4 < GRID_X * GRID_Y; k4++) wsum += w[k4];
+    int idx = me.y * GRID_X + me.x;
+    float4 o = float4(v[idx], c[idx], 0);
+    if (fit) {
+        float3 f = float3(1.0, q[idx]);
+        float2 mdl = float2(dot(ax, f), dot(ay, f));
+        if (!(c[idx] > 0.3 && length(v[idx] - mdl) < 2.0)) o = float4(mdl, saturate(wsum / 4.0), 0);
+    }
+    return o;
+}
+
+// the camera's motion at a spot of the screen (0..1 coordinates): interpolated between the zones' centres (t: fit)
+float4 GlobalAt(Texture2D t, float2 uv) {
+    float2 f = clamp(uv * float2(GRID_X, GRID_Y) - 0.5, float2(0, 0), float2(GRID_X - 1, GRID_Y - 1));
+    int2 i = min(int2(f), int2(GRID_X - 2, GRID_Y - 2));
+    float2 a = f - float2(i);
+    return lerp(lerp(t.Load(int3(i, 0)), t.Load(int3(i + int2(1, 0), 0)), a.x),
+                lerp(t.Load(int3(i + int2(0, 1), 0)), t.Load(int3(i + int2(1, 1), 0)), a.x), a.y);
 }
 
 // Block matching. Motion v means: what is at p now was at p - v in the previous frame.
@@ -469,7 +536,7 @@ float4 MotionCoarse(float4 pos : SV_Position) : SV_Target {
     int2 p = int2(pos.xy);
     float c[25];
     [unroll] for (int j = 0; j < 25; j++) c[j] = LoadL(t0, p + int2(j % 5 - 2, j / 5 - 2));
-    float4 g = t2.Load(int3(0, 0, 0));
+    float4 g = GlobalAt(t2, pos.xy / srcSize);   // the camera's motion here (t2: the zones' fit, 1/8-size pixels)
     float2 gv = g.xy * 0.25 * g.z;
     int2 gc = int2(round(gv));
     float best = Sad5(c, p, int2(0, 0)) + lambda * 25.0 * length(gv);
@@ -737,10 +804,10 @@ struct Tex {
 
 #define LEVELS 4   // grey pyramid: 1/4, 1/8, 1/16, 1/32 of the screen
 
-enum { PS_LUMA_COLOR, PS_LUMA_DOWN, PS_LUMA_SOFT, PS_FRAME_DIFF, PS_GLOBAL, PS_GLOBAL_SUM, PS_GLOBAL_PICK, PS_COARSE,
+enum { PS_LUMA_COLOR, PS_LUMA_DOWN, PS_LUMA_SOFT, PS_FRAME_DIFF, PS_GLOBAL, PS_GLOBAL_PICK, PS_GLOBAL_FIT, PS_COARSE,
        PS_REFINE, PS_FINE, PS_MEDIAN, PS_SMOOTH, PS_STEADY, PS_DILATE, PS_COMPOSITE, PS_COUNT };
 static const char* kPsNames[PS_COUNT] = {"LumaFromColor", "LumaDown",     "LumaSoft",   "FrameDiff", "Global",
-                                         "GlobalSum",     "GlobalPick",   "MotionCoarse", "MotionRefine", "MotionFine",
+                                         "GlobalPick",    "GlobalFit",    "MotionCoarse", "MotionRefine", "MotionFine",
                                          "Median",        "Smooth",       "Steady",     "Dilate",    "Composite"};
 
 struct Params { float srcW, srcH, dstW, dstH, amount, maxLen, lambda, seed, level, fade, pad[2]; };
@@ -770,8 +837,8 @@ struct Gpu {
     Tex cur, prev;                    // full-size colour: this frame, the previous one
     Tex luma[2][LEVELS];              // grey pyramids, swapped each frame
     Tex soft[2];                      // smoothed 1/8-size grey, for the camera's overall motion (swapped like luma)
-    Tex globSlices;                   // that motion: differences per shift, in 8 slices of rows (sum, count)
-    Tex glob;                         // that motion: how well each of 25 x 25 shifts matches
+    Tex glob;                         // that motion in 4 x 3 zones: how well each of 25 x 25 shifts matches
+    Tex gfit;                         // ... the zones' motions made into one smooth motion
     Tex diff;                         // 1 if the new picture differs from the last one
     ID3D11Texture2D* diffRead = nullptr;   // ... read back by the CPU
     ID3D11Query* tq[4][3] = {};       // GPU timing (disjoint, begin, end), a few frames in flight
@@ -781,7 +848,7 @@ struct Gpu {
     unsigned repeats = 0;             // repeated pictures skipped
     LONGLONG lastPicture = 0;         // when the last processed picture was shown on the desktop (QPC)
     double dtAvg = 1.0 / 120, spanAvg = 0;   // time between pictures, GPU time of the blur (smoothed, seconds)
-    Tex gmv[2];                       // that motion: the best shift and how sure it is (this frame's, the last one's)
+    Tex gmv[2];                       // ... each zone's best shift and how sure it is (this frame's, the last one's)
     Tex motion[LEVELS], med, smooth;  // motion at each level, cleaned, smoothed
     Tex fin[2];                       // steadied over time: this frame's and the previous one's
     Tex dil;                          // spread past edges, for drawing
@@ -829,7 +896,7 @@ static void FreeGpu() {
     FreeTex(g.soft[0]);
     FreeTex(g.soft[1]);
     FreeTex(g.glob);
-    FreeTex(g.globSlices);
+    FreeTex(g.gfit);
     FreeTex(g.diff);
     Release(g.diffRead);
     for (auto& q : g.tq)
@@ -1018,11 +1085,11 @@ static bool InitGpu(HMONITOR mon) {
                 MakeTex(g.dil, mw, mh, DXGI_FORMAT_R16G16_FLOAT, true) &&
                 MakeTex(g.soft[0], g.luma[0][1].w, g.luma[0][1].h, DXGI_FORMAT_R16_FLOAT, true) &&
                 MakeTex(g.soft[1], g.luma[0][1].w, g.luma[0][1].h, DXGI_FORMAT_R16_FLOAT, true) &&
-                MakeTex(g.glob, 25, 25, DXGI_FORMAT_R32_FLOAT, true) &&
-                MakeTex(g.globSlices, 25 * 8, 25, DXGI_FORMAT_R32G32_FLOAT, true) &&
+                MakeTex(g.glob, 25 * 4, 25 * 3, DXGI_FORMAT_R32_FLOAT, true) &&
+                MakeTex(g.gfit, 4, 3, DXGI_FORMAT_R16G16B16A16_FLOAT, true) &&
                 MakeTex(g.diff, 1, 1, DXGI_FORMAT_R32_FLOAT, true) &&
-                MakeTex(g.gmv[0], 1, 1, DXGI_FORMAT_R16G16B16A16_FLOAT, true) &&
-                MakeTex(g.gmv[1], 1, 1, DXGI_FORMAT_R16G16B16A16_FLOAT, true);
+                MakeTex(g.gmv[0], 4, 3, DXGI_FORMAT_R16G16B16A16_FLOAT, true) &&
+                MakeTex(g.gmv[1], 4, 3, DXGI_FORMAT_R16G16B16A16_FLOAT, true);
         if (texOk) {   // no motion known yet
             float zero[4] = {0, 0, 0, 0};
             g.ctx->ClearRenderTargetView(g.fin[0].rtv, zero);
@@ -1335,10 +1402,10 @@ static bool Step(UINT timeoutMs) {
         // motion, coarse to fine; then cleaned, smoothed, steadied over time and spread past edges
         Tex* last = &g.fin[1 - g.finIdx];
         // the camera's overall motion first: it guides the search, so repetitive textures do not tear into blocks
-        Pass(g.globSlices, PS_GLOBAL, &g.soft[L], &g.soft[P], nullptr);
-        Pass(g.glob, PS_GLOBAL_SUM, &g.globSlices, nullptr, nullptr);
+        Pass(g.glob, PS_GLOBAL, &g.soft[L], &g.soft[P], nullptr);
         Pass(g.gmv[g.finIdx], PS_GLOBAL_PICK, &g.glob, &g.gmv[1 - g.finIdx], nullptr);
-        Pass(g.motion[LEVELS - 1], PS_COARSE, &g.luma[L][LEVELS - 1], &g.luma[P][LEVELS - 1], &g.gmv[g.finIdx], last,
+        Pass(g.gfit, PS_GLOBAL_FIT, &g.gmv[g.finIdx], nullptr, nullptr);
+        Pass(g.motion[LEVELS - 1], PS_COARSE, &g.luma[L][LEVELS - 1], &g.luma[P][LEVELS - 1], &g.gfit, last,
              (float)(1 << (LEVELS - 1)));
         for (int l = LEVELS - 2; l >= 1; l--)
             Pass(g.motion[l], PS_REFINE, &g.luma[L][l], &g.luma[P][l], &g.motion[l + 1], last, (float)(1 << l));
@@ -2034,7 +2101,7 @@ static void ShowSettings() {
     SendMessageW(lang, CB_ADDSTRING, 0, (LPARAM)L"Italiano");
     SendMessageW(lang, CB_ADDSTRING, 0, (LPARAM)L"English");
     SendMessageW(lang, CB_SETCURSEL, g_language, 0);
-    Ctl(L"STATIC", TR(L"SecretBlox 1.6  ·  resta attivo vicino all'orologio", L"SecretBlox 1.6  ·  stays active next to the clock"),
+    Ctl(L"STATIC", TR(L"SecretBlox 1.7  ·  resta attivo vicino all'orologio", L"SecretBlox 1.7  ·  stays active next to the clock"),
         SS_LEFT, 12, y3 + 70, 380, 20, 0);
     Ctl(L"BUTTON", TR(L"Chiudi", L"Close"), WS_TABSTOP, 448, y3 + 64, 100, 28, IDC_CLOSE);
     UpdateStatus();
@@ -2130,7 +2197,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
 
     // "/checkshaders": compiles every shader with this PC's d3dcompiler and writes the result to shaders-check.txt
     // next to the program (a test: no window, no capture)
-    if (wcsstr(cmdLine, L"/checkshaders")) {
+    WCHAR selfPath[MAX_PATH] = {};
+    GetModuleFileNameW(nullptr, selfPath, MAX_PATH);
+    CharLowerW(selfPath);
+    if (wcsstr(cmdLine, L"/checkshaders") || wcsstr(selfPath, L"checkshaders")) {   // (or a copy named so: no console)
         WCHAR out[MAX_PATH];
         swprintf_s(out, L"%lsshaders-check.txt", g_dir);
         FILE* f = _wfopen(out, L"w");
@@ -2185,7 +2255,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
     QueryPerformanceFrequency(&g_freq);
     LoadSettings();
     ApplyAutostart();
-    Log("SecretBlox 1.6 start: blur_amount=%d profile=%d first_run=%d", g_amountPct, g_profile, (int)g_firstRun);
+    Log("SecretBlox 1.7 start: blur_amount=%d profile=%d first_run=%d", g_amountPct, g_profile, (int)g_firstRun);
     RetireGameMotionBlur();
     DetectHardware();
 

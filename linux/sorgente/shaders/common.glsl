@@ -44,6 +44,17 @@ ivec2 Predicted(ivec2 p) { return PredictedAt(p / 2); }
 // The camera's overall motion carried down the pyramid in .zw of the motion textures (full-size pixels, already
 // scaled by its confidence), at this level's size. Penalties are measured from it, so repetitive textures and flat
 // areas follow the camera; zero when there is no clear overall motion (then penalties are measured from pred).
+// The camera's motion measured in GRID_X x GRID_Y zones (global_fit): at a spot of the screen (0..1 coordinates),
+// interpolated between the zones' centres. xy: 1/8-size pixels, z: confidence.
+#define GRID_X 4
+#define GRID_Y 3
+vec4 GlobalAt(sampler2D g, vec2 uv) {
+    vec2 f = clamp(uv * vec2(GRID_X, GRID_Y) - 0.5, vec2(0.0), vec2(GRID_X - 1, GRID_Y - 1));
+    ivec2 i = min(ivec2(f), ivec2(GRID_X - 2, GRID_Y - 2));
+    vec2 a = f - vec2(i);
+    return mix(mix(texelFetch(g, i, 0), texelFetch(g, i + ivec2(1, 0), 0), a.x),
+               mix(texelFetch(g, i + ivec2(0, 1), 0), texelFetch(g, i + ivec2(1, 1), 0), a.x), a.y);
+}
 vec2 GlobalHere(ivec2 p) {
     ivec2 sz = textureSize(t2, 0);
     return texelFetch(t2, clamp(p / 2, ivec2(0), sz - 1), 0).zw / (4.0 * pc.level);

@@ -1,12 +1,13 @@
 layout(set = 0, binding = 4, rgba16f) uniform writeonly image2D outImg;
-// Coarsest level (1/32 size). t2 = the camera's overall motion (at 1/16 size, with its confidence): the search is
-// centred on it and costs grow with the distance from it, so flat or repetitive blocks follow the camera.
+// Coarsest level (1/32 size). t2 = the camera's motion per zone (global_fit, at 1/8 size, with its confidence): the
+// search is centred on it at this spot and costs grow with the distance from it, so flat or repetitive blocks follow
+// the camera.
 void main() {
     ivec2 p = Pix();
     if (Outside(p)) return;
     float c[25];
     for (int j = 0; j < 25; j++) c[j] = LoadL(t0, p + ivec2(j % 5 - 2, j / 5 - 2));
-    vec4 g = texelFetch(t2, ivec2(0), 0);
+    vec4 g = GlobalAt(t2, (vec2(p) + 0.5) / pc.srcSize);
     vec2 gv = g.xy * 0.25 * g.z;   // (found at 1/8 size)
     ivec2 gc = ivec2(round(gv));
     float best = Sad5(c, p, ivec2(0)) + pc.lambda * 25.0 * length(gv);

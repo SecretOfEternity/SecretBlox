@@ -164,7 +164,7 @@ static DeviceData* GetDevice(const void* h) {
 
 // ---------------------------------------------------------------- per-swapchain processing
 
-enum { P_LUMA_COLOR, P_LUMA_DOWN, P_LUMA_SOFT, P_GLOBAL, P_GLOBAL_SUM, P_GLOBAL_PICK, P_COARSE, P_REFINE, P_FINE, P_MEDIAN, P_SMOOTH, P_STEADY,
+enum { P_LUMA_COLOR, P_LUMA_DOWN, P_LUMA_SOFT, P_GLOBAL, P_GLOBAL_PICK, P_GLOBAL_FIT, P_COARSE, P_REFINE, P_FINE, P_MEDIAN, P_SMOOTH, P_STEADY,
        P_DILATE, P_COMPOSITE, P_COUNT };
 #define LEVELS 4
 
@@ -199,7 +199,7 @@ struct Swapchain {
     uint32_t family = UINT32_MAX;
     // working images
     bool resources = false;
-    Img frame[2], out, luma[2][LEVELS], motion[LEVELS], med, smooth, fin[2], dil, glob, globSlices, gmv[2], soft[2];
+    Img frame[2], out, luma[2][LEVELS], motion[LEVELS], med, smooth, fin[2], dil, glob, gfit, gmv[2], soft[2];
     VkDescriptorPool pool = VK_NULL_HANDLE;
     std::vector<PassRec> passes[2];   // per frame parity
     int lumaPasses = 1 + (LEVELS - 1);
@@ -296,8 +296,8 @@ static bool CreateShared(DeviceData* d) {
     struct { const uint32_t* code; size_t size; } spv[P_COUNT] = {
         {kSpv_luma_color, sizeof(kSpv_luma_color)}, {kSpv_luma_down, sizeof(kSpv_luma_down)},
         {kSpv_luma_soft, sizeof(kSpv_luma_soft)},
-        {kSpv_global, sizeof(kSpv_global)}, {kSpv_global_sum, sizeof(kSpv_global_sum)},
-        {kSpv_global_pick, sizeof(kSpv_global_pick)},
+        {kSpv_global, sizeof(kSpv_global)}, {kSpv_global_pick, sizeof(kSpv_global_pick)},
+        {kSpv_global_fit, sizeof(kSpv_global_fit)},
         {kSpv_coarse, sizeof(kSpv_coarse)}, {kSpv_refine, sizeof(kSpv_refine)}, {kSpv_fine, sizeof(kSpv_fine)},
         {kSpv_median, sizeof(kSpv_median)}, {kSpv_smooth, sizeof(kSpv_smooth)}, {kSpv_steady, sizeof(kSpv_steady)},
         {kSpv_dilate, sizeof(kSpv_dilate)}, {kSpv_composite, sizeof(kSpv_composite)}};
@@ -346,7 +346,7 @@ static void FreeResources(Swapchain* s) {
     for (auto& f : s->fin) FreeImg(d, f);
     FreeImg(d, s->dil);
     FreeImg(d, s->glob);
-    FreeImg(d, s->globSlices);
+    FreeImg(d, s->gfit);
     FreeImg(d, s->soft[0]);
     FreeImg(d, s->soft[1]);
     FreeImg(d, s->gmv[0]);
@@ -389,11 +389,12 @@ static bool CreateResources(Swapchain* s) {
     uint32_t mw = s->motion[0].w, mh = s->motion[0].h;
     for (Img* t : {&s->med, &s->smooth, &s->fin[0], &s->fin[1], &s->dil})
         ok = ok && MakeImg(d, *t, mw, mh, VK_FORMAT_R16G16B16A16_SFLOAT, U);
-    ok = ok && MakeImg(d, s->glob, 25, 25, VK_FORMAT_R32_SFLOAT, U);
-    ok = ok && MakeImg(d, s->globSlices, 25 * 8, 25, VK_FORMAT_R32G32B32A32_SFLOAT, U);
+    // the camera's motion in 4 x 3 zones: 25 x 25 shifts each; the zones' picks (this frame, last frame); the fit
+    ok = ok && MakeImg(d, s->glob, 25 * 4, 25 * 3, VK_FORMAT_R32_SFLOAT, U);
+    ok = ok && MakeImg(d, s->gfit, 4, 3, VK_FORMAT_R16G16B16A16_SFLOAT, U);
     for (auto& t : s->soft) ok = ok && MakeImg(d, t, s->luma[0][1].w, s->luma[0][1].h, VK_FORMAT_R32_SFLOAT, U);
-    ok = ok && MakeImg(d, s->gmv[0], 1, 1, VK_FORMAT_R16G16B16A16_SFLOAT, U);
-    ok = ok && MakeImg(d, s->gmv[1], 1, 1, VK_FORMAT_R16G16B16A16_SFLOAT, U);
+    ok = ok && MakeImg(d, s->gmv[0], 4, 3, VK_FORMAT_R16G16B16A16_SFLOAT, U);
+    ok = ok && MakeImg(d, s->gmv[1], 4, 3, VK_FORMAT_R16G16B16A16_SFLOAT, U);
     if (!ok) { Log("could not create working images"); s->resources = true; FreeResources(s); return false; }
 
     const int setsPerParity = 17;
@@ -413,10 +414,10 @@ static bool CreateResources(Swapchain* s) {
         defs.push_back({P_LUMA_COLOR, {&s->frame[cur]}, &s->luma[L][0], 1});
         for (int l = 1; l < LEVELS; l++) defs.push_back({P_LUMA_DOWN, {&s->luma[L][l - 1]}, &s->luma[L][l], 1});
         defs.push_back({P_LUMA_SOFT, {&s->luma[L][0]}, &s->soft[L], 1});
-        defs.push_back({P_GLOBAL, {&s->soft[L], &s->soft[P]}, &s->globSlices, 1});
-        defs.push_back({P_GLOBAL_SUM, {&s->globSlices}, &s->glob, 1});
+        defs.push_back({P_GLOBAL, {&s->soft[L], &s->soft[P]}, &s->glob, 1});
         defs.push_back({P_GLOBAL_PICK, {&s->glob, &s->gmv[last]}, &s->gmv[fw], 1});
-        defs.push_back({P_COARSE, {&s->luma[L][LEVELS - 1], &s->luma[P][LEVELS - 1], &s->gmv[fw], &s->fin[last]},
+        defs.push_back({P_GLOBAL_FIT, {&s->gmv[fw]}, &s->gfit, 1});
+        defs.push_back({P_COARSE, {&s->luma[L][LEVELS - 1], &s->luma[P][LEVELS - 1], &s->gfit, &s->fin[last]},
                         &s->motion[LEVELS - 1], (float)(1 << (LEVELS - 1))});
         for (int l = LEVELS - 2; l >= 1; l--)
             defs.push_back({P_REFINE, {&s->luma[L][l], &s->luma[P][l], &s->motion[l + 1], &s->fin[last]}, &s->motion[l],
@@ -459,7 +460,7 @@ static bool CreateResources(Swapchain* s) {
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     d->BeginCommandBuffer(cb, &bi);
     std::vector<Img*> all = {&s->frame[0], &s->frame[1], &s->out, &s->med, &s->smooth, &s->fin[0], &s->fin[1], &s->dil,
-                             &s->glob, &s->globSlices, &s->gmv[0], &s->gmv[1], &s->soft[0], &s->soft[1]};
+                             &s->glob, &s->gfit, &s->gmv[0], &s->gmv[1], &s->soft[0], &s->soft[1]};
     for (auto& a : s->luma)
         for (auto& l : a) all.push_back(&l);
     for (auto& m : s->motion) all.push_back(&m);

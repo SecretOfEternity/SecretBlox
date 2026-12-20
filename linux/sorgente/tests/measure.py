@@ -3,7 +3,7 @@
 import cv2, numpy as np, sys
 d = sys.argv[1]
 ok = True
-FENCE_RIGHT, FENCE_JUMPS = 0.9, 0.03
+FENCE_RIGHT, FENCE_JUMPS, SPIN_RIGHT = 0.9, 0.03, 0.88
 for name, min_blur, max_rain in (("pan", 0.08, None), ("rain", 0.05, 0.15)):
     blurred, smeared, hud = [], [], []
     for f in range(4, 14):
@@ -33,5 +33,22 @@ for f in range(4, 14):
 r, j = float(np.mean(right)), float(np.mean(jumps))
 print(f"fence: motion right {r:.2f} (worst frame {min(right):.2f}), block jumps {j:.3f}")
 ok &= r >= FENCE_RIGHT and j <= FENCE_JUMPS
+# spin: the camera turning around the player over look-alike flowers; the motion must follow the turn everywhere
+t = np.loadtxt(f"{d}/spin/turn.txt")
+cx, cy, turns = t[0], t[1], t[2:]
+right = []
+for f in range(5, 14):
+    b = open(f"{d}/spin/out/mv-dilated-{f:03d}.bin", "rb").read()
+    w, h = np.frombuffer(b[:8], np.int32)
+    a = np.frombuffer(b[8:], np.float16).reshape(h, w, 4)[..., :2].astype(np.float32) * 4
+    yy, xx = np.mgrid[0:h, 0:w]
+    qx, qy = xx * 4 + 2.0 - cx, yy * 4 + 2.0 - cy
+    ct, st = np.cos(turns[f]), np.sin(turns[f])
+    tx, ty = qx - (ct * qx - st * qy), qy - (st * qx + ct * qy)
+    err = np.hypot(a[..., 0] - tx, a[..., 1] - ty)
+    right.append((err < np.maximum(3, 0.25 * np.hypot(tx, ty)))[yy > 9].mean())
+r = float(np.mean(right))
+print(f"spin: motion right {r:.2f} (worst frame {min(right):.2f})")
+ok &= r >= SPIN_RIGHT
 print("RAIN TEST PASSED" if ok else "RAIN TEST FAILED")
 sys.exit(0 if ok else 1)

@@ -56,7 +56,7 @@
 #include "proto/xdg-shell-client.h"
 #include "pwcap.h"
 
-#define VERSION "1.6"
+#define VERSION "1.7"
 #define BUS_NAME "io.github.secretblox"
 
 // ---------------------------------------------------------------- settings, log
@@ -609,6 +609,16 @@ float Sad3F(float c[9], ivec2 p, vec2 d) {
     for (int j = 0; j < 9; j++) s += abs(c[j] - LoadLF(t1, vec2(p + ivec2(j % 3 - 1, j / 3 - 1)) - d));
     return s;
 }
+// the camera's motion in GRID_X x GRID_Y zones (GlobalFit): at a spot of the screen (0..1), between the zone centres
+#define GRID_X 4
+#define GRID_Y 3
+vec4 GlobalAt(sampler2D g, vec2 uv) {
+    vec2 f = clamp(uv * vec2(GRID_X, GRID_Y) - 0.5, vec2(0.0), vec2(GRID_X - 1, GRID_Y - 1));
+    ivec2 i = min(ivec2(f), ivec2(GRID_X - 2, GRID_Y - 2));
+    vec2 a = f - vec2(i);
+    return mix(mix(texelFetch(g, i, 0), texelFetch(g, i + ivec2(1, 0), 0), a.x),
+               mix(texelFetch(g, i + ivec2(0, 1), 0), texelFetch(g, i + ivec2(1, 1), 0), a.x), a.y);
+}
 // the camera's overall motion carried down the pyramid in .zw (full-size pixels, scaled by its confidence)
 vec2 GlobalFull(ivec2 p) { return texelFetch(t2, clamp(p / 2, ivec2(0), textureSize(t2, 0) - 1), 0).zw; }
 ivec2 PredictedAt(ivec2 q) {
@@ -664,32 +674,78 @@ R"(void main() {
         }
     outColor = vec4(s / wsum);
 })",
-// 3 Global: for each candidate shift in -12..12 at 1/8 size, the difference over the whole picture, in 8 slices of
-// rows side by side (25 x 8 wide) so the GPU works on them in parallel
+// 3 Global: the camera's motion in 4 x 3 zones: for each zone and shift in -12..12 at 1/8 size, the mean difference
+// over the zone (25 x 25 shifts per zone, zones side by side: 100 x 75)
 R"(void main() {
     ivec2 p = ivec2(gl_FragCoord.xy);
-    int k = p.x / 25;
-    ivec2 d = ivec2(p.x - k * 25, p.y) - ivec2(12);
+    ivec2 zone = p / 25;
+    ivec2 d = p - zone * 25 - ivec2(12);
     ivec2 sz = ivec2(srcSize);
-    int st = max(1, int(ceil(sqrt(float(sz.x * sz.y) / 8000.0))));
+    ivec2 z0 = zone * sz / ivec2(GRID_X, GRID_Y), z1 = (zone + 1) * sz / ivec2(GRID_X, GRID_Y);
+    int st = max(1, int(ceil(sqrt(float((z1.x - z0.x) * (z1.y - z0.y)) / 3000.0))));
     float s = 0.0, n = 0.0;
-    for (int y = max(0, d.y) + k * st; y < min(sz.y, sz.y + d.y); y += 8 * st)
-        for (int x = max(0, d.x); x < min(sz.x, sz.x + d.x); x += st) {
+    for (int y = max(z0.y, d.y); y < min(z1.y, sz.y + d.y); y += st)
+        for (int x = max(z0.x, d.x); x < min(z1.x, sz.x + d.x); x += st) {
             s += abs(texelFetch(t0, ivec2(x, y), 0).r - texelFetch(t1, ivec2(x, y) - d, 0).r);
             n += 1.0;
         }
-    outColor = vec4(s, n, 0.0, 0.0);
+    outColor = vec4(n > 0.0 ? s / n : 0.0);
 })",
-// 4 GlobalSum: the slices added up, the mean difference per shift
+// 4 GlobalFit: the zones' motions made into one smooth motion (shift + rotation + zoom + tilt), robust to zones that
+// got it wrong; a zone that agrees keeps its own motion (parallax), the others take the fit's. One pixel per zone.
 R"(void main() {
-    ivec2 p = ivec2(gl_FragCoord.xy);
-    vec2 t = vec2(0.0);
-    for (int k = 0; k < 8; k++) t += texelFetch(t0, ivec2(p.x + 25 * k, p.y), 0).xy;
-    outColor = vec4(t.y > 0.0 ? t.x / t.y : 0.0);
+    ivec2 me = ivec2(gl_FragCoord.xy);
+    const int N = GRID_X * GRID_Y;
+    vec2 v[N], q[N];
+    float c[N], w[N];
+    float csum = 0.0;
+    for (int k = 0; k < N; k++) {
+        ivec2 z = ivec2(k % GRID_X, k / GRID_X);
+        vec4 t = texelFetch(t0, z, 0);
+        v[k] = t.xy; c[k] = t.z; w[k] = t.z;
+        q[k] = (vec2(z) + 0.5) / vec2(GRID_X, GRID_Y) - 0.5;
+        csum += t.z;
+    }
+    vec3 ax = vec3(0.0), ay = vec3(0.0);
+    bool fit = csum >= 2.0;
+    for (int it = 0; it < 4 && fit; it++) {
+        mat3 m = mat3(0.0);
+        vec3 bx = vec3(0.0), by = vec3(0.0);
+        for (int k = 0; k < N; k++) {
+            vec3 f = vec3(1.0, q[k]);
+            m += w[k] * outerProduct(f, f);
+            bx += w[k] * v[k].x * f;
+            by += w[k] * v[k].y * f;
+        }
+        if (abs(determinant(m)) < 1e-6) {
+            if (m[0][0] < 1e-4) { fit = false; break; }
+            ax = vec3(bx.x / m[0][0], 0.0, 0.0);
+            ay = vec3(by.x / m[0][0], 0.0, 0.0);
+        } else {
+            mat3 inv = inverse(m);
+            ax = inv * bx;
+            ay = inv * by;
+        }
+        for (int k = 0; k < N; k++) {
+            float e = length(v[k] - vec2(dot(ax, vec3(1.0, q[k])), dot(ay, vec3(1.0, q[k])))) / 1.5;
+            w[k] = c[k] / (1.0 + e * e);
+        }
+    }
+    float wsum = 0.0;
+    for (int k = 0; k < N; k++) wsum += w[k];
+    int idx = me.y * GRID_X + me.x;
+    vec4 o = vec4(v[idx], c[idx], 0.0);
+    if (fit) {
+        vec2 mdl = vec2(dot(ax, vec3(1.0, q[idx])), dot(ay, vec3(1.0, q[idx])));
+        if (!(c[idx] > 0.3 && length(v[idx] - mdl) < 2.0)) o = vec4(mdl, clamp(wsum / 4.0, 0.0, 1.0), 0.0);
+    }
+    outColor = o;
 })",
-// 5 GlobalPick: the best shift (sub-pixel) and how sure it is; t1 = the previous frame's result
-R"(float G(ivec2 i) { return texelFetch(t0, i, 0).r; }
+// 5 GlobalPick: per zone (one pixel each), the best shift (sub-pixel) and how sure it is; t1 = last frame's zones
+R"(ivec2 gZone;
+float G(ivec2 i) { return texelFetch(t0, gZone * 25 + i, 0).r; }
 void main() {
+    gZone = ivec2(gl_FragCoord.xy);
     float b = 1e9;
     ivec2 bi = ivec2(12);
     for (int y = 0; y < 25; y++)
@@ -700,7 +756,7 @@ void main() {
     mx /= 25.0;
     my /= 25.0;
     float tol = 0.05 * max(min(mx, my) - b, 0.0);
-    vec4 prev = texelFetch(t1, ivec2(0), 0);
+    vec4 prev = texelFetch(t1, gZone, 0);
     vec2 ref = prev.z > 0.3 ? prev.xy : vec2(0.0);
     float bestD = 1e9;
     ivec2 pick = bi;
@@ -730,7 +786,7 @@ R"(void main() {
     ivec2 p = ivec2(gl_FragCoord.xy);
     float c[25];
     for (int j = 0; j < 25; j++) c[j] = LoadL(t0, p + ivec2(j % 5 - 2, j / 5 - 2));
-    vec4 g = texelFetch(t2, ivec2(0), 0);
+    vec4 g = GlobalAt(t2, gl_FragCoord.xy / srcSize);   // t2: the zones' fit
     vec2 gv = g.xy * 0.25 * g.z;
     ivec2 gc = ivec2(round(gv));
     float best = Sad5(c, p, ivec2(0)) + lambda * 25.0 * length(gv);
@@ -944,7 +1000,7 @@ void main() {
     outColor = vec4(acc / wsum * a, a);
 })",
 };
-enum { P_LUMA_COLOR, P_LUMA_DOWN, P_LUMA_SOFT, P_GLOBAL, P_GLOBAL_SUM, P_GLOBAL_PICK, P_COARSE, P_REFINE, P_FINE, P_MEDIAN, P_SMOOTH,
+enum { P_LUMA_COLOR, P_LUMA_DOWN, P_LUMA_SOFT, P_GLOBAL, P_GLOBAL_FIT, P_GLOBAL_PICK, P_COARSE, P_REFINE, P_FINE, P_MEDIAN, P_SMOOTH,
        P_STEADY, P_DILATE, P_COMPOSITE, P_COUNT };
 
 // ---------------------------------------------------------------- GPU processing
@@ -958,7 +1014,7 @@ struct Gpu {
     GLuint prog[P_COUNT] = {}, vao = 0, fbo = 0;
     int w = 0, h = 0;   // frame size
     Tex frame[2];       // this frame and the previous one (swapped)
-    Tex luma[2][LEVELS], motion[LEVELS], med, smooth, fin[2], dil, soft[2], globSlices, glob, gmv[2];
+    Tex luma[2][LEVELS], motion[LEVELS], med, smooth, fin[2], dil, soft[2], gfit, glob, gmv[2];
     int cur = 0, lumaIdx = 0, finIdx = 0;
     bool havePrev = false;
     unsigned frameNo = 0;
@@ -1036,9 +1092,9 @@ static void SetupSize(int w, int h) {
     int mw = g.motion[0].w, mh = g.motion[0].h;
     for (Tex* t : {&g.med, &g.smooth, &g.fin[0], &g.fin[1], &g.dil}) MakeTex(*t, mw, mh, GL_RG16F, GL_RG, GL_HALF_FLOAT);
     for (Tex* t : {&g.soft[0], &g.soft[1]}) MakeTex(*t, g.luma[0][1].w, g.luma[0][1].h, GL_R16F, GL_RED, GL_HALF_FLOAT);
-    MakeTex(g.glob, 25, 25, GL_R32F, GL_RED, GL_FLOAT);
-    MakeTex(g.globSlices, 25 * 8, 25, GL_RG32F, GL_RG, GL_FLOAT);
-    for (Tex* t : {&g.gmv[0], &g.gmv[1]}) MakeTex(*t, 1, 1, GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT);
+    MakeTex(g.glob, 25 * 4, 25 * 3, GL_R32F, GL_RED, GL_FLOAT);   // the camera's motion in 4 x 3 zones
+    MakeTex(g.gfit, 4, 3, GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT);
+    for (Tex* t : {&g.gmv[0], &g.gmv[1]}) MakeTex(*t, 4, 3, GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT);
     std::vector<uint16_t> zero((size_t)mw * mh * 2, 0);
     for (Tex* t : {&g.fin[0], &g.fin[1]}) {
         glBindTexture(GL_TEXTURE_2D, t->t);
@@ -1046,7 +1102,7 @@ static void SetupSize(int w, int h) {
     }
     for (Tex* t : {&g.gmv[0], &g.gmv[1]}) {
         glBindTexture(GL_TEXTURE_2D, t->t);
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 1, 1, GL_RGBA, GL_HALF_FLOAT, zero.data());
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 4, 3, GL_RGBA, GL_HALF_FLOAT, zero.data());
     }
     g.havePrev = false;
     Log("processing %dx%d (motion field %dx%d)", w, h, mw, mh);
@@ -1186,10 +1242,10 @@ static void OnFrame(void*, const uint8_t* data, int w, int h, int stride, int bg
     if (g.havePrev) {
         Tex* last = &g.fin[1 - g.finIdx];
         // the camera's overall motion first: it guides the search, so repetitive textures do not tear into blocks
-        Pass(g.globSlices, P_GLOBAL, &g.soft[L], &g.soft[P]);
-        Pass(g.glob, P_GLOBAL_SUM, &g.globSlices);
+        Pass(g.glob, P_GLOBAL, &g.soft[L], &g.soft[P]);
         Pass(g.gmv[g.finIdx], P_GLOBAL_PICK, &g.glob, &g.gmv[1 - g.finIdx]);
-        Pass(g.motion[LEVELS - 1], P_COARSE, &g.luma[L][LEVELS - 1], &g.luma[P][LEVELS - 1], &g.gmv[g.finIdx], last,
+        Pass(g.gfit, P_GLOBAL_FIT, &g.gmv[g.finIdx]);
+        Pass(g.motion[LEVELS - 1], P_COARSE, &g.luma[L][LEVELS - 1], &g.luma[P][LEVELS - 1], &g.gfit, last,
              (float)(1 << (LEVELS - 1)));
         for (int l = LEVELS - 2; l >= 1; l--)
             Pass(g.motion[l], P_REFINE, &g.luma[L][l], &g.luma[P][l], &g.motion[l + 1], last, (float)(1 << l));
@@ -1611,7 +1667,7 @@ static void EnsureLayer() {
         "    \"type\": \"GLOBAL\",\n"
         "    \"library_path\": \"" + so + "\",\n"
         "    \"api_version\": \"1.3.0\",\n"
-        "    \"implementation_version\": \"6\",\n"
+        "    \"implementation_version\": \"7\",\n"
         "    \"description\": \"SecretBlox motion blur for Roblox (Sober)\",\n"
         "    \"functions\": {\"vkNegotiateLoaderLayerInterfaceVersion\": \"vkNegotiateLoaderLayerInterfaceVersion\"},\n"
         "    \"disable_environment\": {\"SECRETBLOX_DISABLE\": \"1\"}\n"
