@@ -114,7 +114,7 @@ static int IniInt(const WCHAR* key, int def) {   // also writes the default when
 static int Clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 static double Clamp(double v, double lo, double hi) { return v < lo ? lo : v > hi ? hi : v; }
 
-// More optimization options (the "More options" window). 0 = automatic: the profile decides. Only FastFlags on
+// More optimization options (right half of the settings window). 0 = automatic: the profile decides. Only FastFlags on
 // Roblox's allowlist, plus Roblox's own frame rate limit and Windows' choice of graphics card.
 struct Advanced {
     int renderer = 0;   // 1 DirectX 11, 2 Vulkan, 3 OpenGL
@@ -915,8 +915,8 @@ struct Gpu {
 static Gpu g;
 // The version: the build number decides which is newer (the update check compares it with the one published on
 // GitHub next to the downloads); the name is what people see. Both must match the VERSION file (CI checks it).
-#define SB_BUILD 19
-#define SB_VERSION L"1.9 alpha"
+#define SB_BUILD 20
+#define SB_VERSION L"1.9.1 alpha"
 
 static HWND g_overlay;
 static LARGE_INTEGER g_freq;
@@ -1543,7 +1543,7 @@ static const FlagDef kFlags[] = {
     {"FIntFRMMaxGrassDistance", {nullptr, nullptr, "0"}},
     {"DFFlagDebugPauseVoxelizer", {nullptr, nullptr, "True"}},
 };
-// flags only the "More options" window sets (also SecretBlox's, so they are put back when it is undone)
+// flags only the optimization choices set (also SecretBlox's, so they are put back when it is undone)
 static const char* kExtraKeys[] = {"FFlagDebugGraphicsPreferD3D11", "FFlagDebugGraphicsPreferVulkan",
                                    "FFlagDebugGraphicsPreferOpenGL", "DFIntDebugFRMQualityLevelOverride",
                                    "FFlagDebugSkyGray", "DFFlagDisableDPIScale"};
@@ -1557,7 +1557,7 @@ static void Want(Wanted& w, const char* k, const char* v) {   // v nullptr: not 
         }
     if (v) w.push_back({k, v});
 }
-// What SecretBlox wants in the flag files: the profile's flags (1-3; 4 = none), then the "More options" choices.
+// What SecretBlox wants in the flag files: the profile's flags (1-3; 4 = none), then the optimization choices.
 static Wanted WantedFlags(int prof) {
     Wanted w;
     if (prof >= 1 && prof <= 3)
@@ -1754,7 +1754,7 @@ static void SetFlag(Flags& f, const char* k, const std::string* v) {   // nullpt
 
 static const char kNoOriginal[] = "SECRETBLOX: this file did not exist";
 
-// Applies a profile (1-3, or 4 = only the "More options" choices) to one ClientAppSettings.json, or puts the original
+// Applies a profile (1-3, or 4 = only the optimization choices) to one ClientAppSettings.json, or puts the original
 // values back (0). Flags that are not SecretBlox's are never touched.
 static bool ApplyFlagsTo(const std::wstring& path, int prof) {
     std::wstring bak = path + L".secretblox.bak";
@@ -1899,7 +1899,7 @@ static bool ApplyGbs(int prof) {   // 1-3, or 0 = original values back
     SetXmlValue(x, "SavedQualityLevel", std::to_string(q));
     SetXmlValue(x, "GraphicsQualityLevel", std::to_string(q * 2 + 1));   // Roblox's own scale: 10 -> 21
     static const int fpsChoice[5] = {0, 60, 120, 144, 240};
-    if (g_adv.fps) {   // chosen in "More options"
+    if (g_adv.fps) {   // chosen in the settings
         SetXmlValue(x, "FramerateCap", std::to_string(fpsChoice[g_adv.fps]));
         Log("optimizer: Roblox quality %d, frame rate limit %d (chosen)", q, fpsChoice[g_adv.fps]);
         return WriteAll(path, x);
@@ -2145,7 +2145,7 @@ static void StartUpdate() {
 #define IDC_LANG 111
 #define IDC_BLURSTATE 112
 #define IDC_OPENLOG 113
-#define IDC_MORE 114
+#define IDC_AUTOOPT 114
 #define IDC_UPDCHECK 115
 #define IDC_UPDATE 116
 #define IDC_VERSION 117
@@ -2160,6 +2160,7 @@ static HINSTANCE g_inst;
 static void UpdateTray();
 
 static int Sc(int v) { return MulDiv(v, g_dpi, 96); }
+static const int kSetW = 1000, kSetH = 574;   // the settings window's inside, at 100 % scale
 
 static void UpdateStatus() {
     if (!g_settings) return;
@@ -2249,7 +2250,43 @@ static void UpdateVersionLine() {
     ShowWindow(b, btn ? SW_SHOW : SW_HIDE);
 }
 
-static void ShowAdvanced();
+// The optimization choices on the right of the settings window (0 = automatic: the profile decides)
+#define IDC_FIRST_OPT 201   // 201..207: the choices below, in this order
+#define IDC_VOXEL 211
+#define IDC_SKY 212
+#define IDC_DPI 213
+#define IDC_GPU 214
+
+struct OptRow { const WCHAR* it; const WCHAR* en; int count; const WCHAR* itemsIt[5]; const WCHAR* itemsEn[5]; };
+static const OptRow kOptRows[7] = {
+    {L"Dettaglio grafico", L"Graphics detail", 5, {L"Automatico", L"Basso (+FPS)", L"Medio", L"Alto", L"Massimo"},
+     {L"Automatic", L"Low (+FPS)", L"Medium", L"High", L"Highest"}},
+    {L"Texture", L"Textures", 5, {L"Automatiche", L"Basse", L"Medie", L"Alte", L"Massime"},
+     {L"Automatic", L"Low", L"Medium", L"High", L"Highest"}},
+    {L"Erba", L"Grass", 4, {L"Automatica", L"Come nel gioco", L"Ferma", L"Niente erba (+FPS)"},
+     {L"Automatic", L"As in the game", L"Still", L"No grass (+FPS)"}},
+    {L"Anti-aliasing", L"Anti-aliasing", 4, {L"Automatico", L"Spento (+FPS)", L"2x", L"4x"},
+     {L"Automatic", L"Off (+FPS)", L"2x", L"4x"}},
+    {L"Distanza dettagli", L"Detail distance", 4, {L"Automatica", L"Vicina (+FPS)", L"Media", L"Lontana (+dettagli)"},
+     {L"Automatic", L"Near (+FPS)", L"Medium", L"Far (+detail)"}},
+    {L"Limite FPS", L"FPS limit", 5, {L"Automatico (240)", L"60", L"120", L"144", L"240"},
+     {L"Automatic (240)", L"60", L"120", L"144", L"240"}},
+    {L"Motore grafico", L"Graphics engine", 4, {L"Automatico", L"DirectX 11", L"Vulkan", L"OpenGL"},
+     {L"Automatic", L"DirectX 11", L"Vulkan", L"OpenGL"}},
+};
+
+static int* OptValue(int row) {
+    int* v[7] = {&g_adv.detail, &g_adv.textures, &g_adv.grass, &g_adv.msaa, &g_adv.lod, &g_adv.fps, &g_adv.renderer};
+    return v[row];
+}
+
+static void FillOptions(HWND h) {
+    for (int r = 0; r < 7; r++) SendDlgItemMessageW(h, IDC_FIRST_OPT + r, CB_SETCURSEL, *OptValue(r), 0);
+    CheckDlgButton(h, IDC_VOXEL, g_adv.voxel ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(h, IDC_SKY, g_adv.sky ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(h, IDC_DPI, g_adv.dpi ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(h, IDC_GPU, g_adv.gpu ? BST_CHECKED : BST_UNCHECKED);
+}
 
 static LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
@@ -2279,7 +2316,7 @@ static LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 HDC mem = CreateCompatibleDC(dc);
                 HGDIOBJ old = SelectObject(mem, g_bannerBmp);
                 SetStretchBltMode(dc, HALFTONE);
-                int w = Sc(560), bh = MulDiv(w, bm.bmHeight, bm.bmWidth);   // the layout's width, whatever the window
+                int w = Sc(kSetW), bh = MulDiv(w, bm.bmHeight, bm.bmWidth);   // the layout's width, whatever the window
                 StretchBlt(dc, 0, 0, w, bh, mem, 0, 0, bm.bmWidth, bm.bmHeight, SRCCOPY);
                 SelectObject(mem, old);
                 DeleteDC(mem);
@@ -2291,7 +2328,7 @@ static LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 SIZE ts;
                 const WCHAR title[] = L"SecretBlox";
                 GetTextExtentPoint32W(dc, title, 10, &ts);
-                int tx = MulDiv(w, 162, 640), ty = (bh - ts.cy) / 2;
+                int tx = MulDiv(w, 132, 1200), ty = (bh - ts.cy) / 2;
                 SetTextColor(dc, RGB(18, 0, 36));
                 TextOutW(dc, tx + Sc(2), ty + Sc(3), title, 10);
                 HPEN pen = CreatePen(PS_SOLID, Sc(3), RGB(127, 0, 255));
@@ -2356,24 +2393,41 @@ static LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                         PostMessageW(g_overlay, WM_REOPEN_SETTINGS, 0, 0);   // rebuilt in the new language
                     }
                     break;
-                case IDC_APPLY:
+                case IDC_APPLY: {
                     g_profile = (int)SendDlgItemMessageW(h, IDC_PROFILE, CB_GETCURSEL, 0, 0);
                     if (g_profile < 0) g_profile = 0;
                     SaveInt(L"profile", g_profile);
+                    for (int r = 0; r < 7; r++) {
+                        int v = (int)SendDlgItemMessageW(h, IDC_FIRST_OPT + r, CB_GETCURSEL, 0, 0);
+                        *OptValue(r) = v < 0 ? 0 : v;
+                    }
+                    g_adv.voxel = IsDlgButtonChecked(h, IDC_VOXEL) == BST_CHECKED;
+                    g_adv.sky = IsDlgButtonChecked(h, IDC_SKY) == BST_CHECKED;
+                    g_adv.dpi = IsDlgButtonChecked(h, IDC_DPI) == BST_CHECKED;
+                    g_adv.gpu = IsDlgButtonChecked(h, IDC_GPU) == BST_CHECKED;
+                    SaveAdvanced();
                     ApplyProfile();
+                    Log("options: profile %d renderer %d detail %d textures %d msaa %d grass %d lod %d fps %d voxel %d sky %d "
+                        "dpi %d gpu %d", g_profile, g_adv.renderer, g_adv.detail, g_adv.textures, g_adv.msaa, g_adv.grass,
+                        g_adv.lod, g_adv.fps, g_adv.voxel, g_adv.sky, g_adv.dpi, g_adv.gpu);
                     UpdateStatus();
+                    break;
+                }
+                case IDC_AUTOOPT:   // only on screen: Apply makes it count
+                    g_adv = Advanced();
+                    FillOptions(h);
+                    SendDlgItemMessageW(h, IDC_PROFILE, CB_SETCURSEL, 0, 0);
+                    SetDlgItemTextW(h, IDC_STATUS, TR(L"Tutto su automatico: premi Applica.", L"All set to automatic: click Apply."));
                     break;
                 case IDC_RESTORE:
                     g_profile = 4;
                     SaveInt(L"profile", 4);
                     SendDlgItemMessageW(h, IDC_PROFILE, CB_SETCURSEL, 4, 0);
-                    g_adv = Advanced();   // the "More options" choices go too (they are flags as well)
+                    g_adv = Advanced();   // the choices go too (they are flags as well)
                     SaveAdvanced();
+                    FillOptions(h);
                     RestoreAll();
                     UpdateStatus();
-                    break;
-                case IDC_MORE:
-                    ShowAdvanced();
                     break;
                 case IDC_UPDCHECK:
                     g_updCheck = IsDlgButtonChecked(h, IDC_UPDCHECK) == BST_CHECKED;
@@ -2417,7 +2471,7 @@ static void ShowSettings() {
                                  CLEARTYPE_QUALITY, 0, L"Comic Sans MS");
         g_bannerBmp = (HBITMAP)LoadImageW(g_inst, MAKEINTRESOURCEW(2), IMAGE_BITMAP, 0, 0, LR_CREATEDIBSECTION);
     }
-    const int W = 560, H = 692;
+    const int W = kSetW, H = kSetH;
     DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
     RECT r = {0, 0, Sc(W), Sc(H)};
     AdjustWindowRectExForDpi(&r, style, FALSE, 0, g_dpi);
@@ -2425,38 +2479,63 @@ static void ShowSettings() {
     g_settings = CreateWindowExW(0, L"SecretBloxSettings", L"SecretBlox (alpha)", style, CW_USEDEFAULT, CW_USEDEFAULT,
                                  r.right - r.left, r.bottom - r.top, nullptr, nullptr, g_inst, nullptr);
     if (!g_settings) return;
-    int top = MulDiv(W, 150, 640) + 10;   // under the banner (scaled to the window's width)   // under the banner (640 x 150 picture)
+    const int top = W * 120 / 1200 + 10;   // under the banner (1200 x 120 picture across the window)
 
-    Ctl(L"BUTTON", L"Motion blur", BS_GROUPBOX, 12, top, 536, 134, 0, true);
-    HWND cb = Ctl(L"BUTTON", TR(L"Motion blur su Roblox   (Ctrl+Alt+B per accenderlo e spegnerlo)",
-                                L"Motion blur in Roblox   (Ctrl+Alt+B turns it on and off)"), BS_AUTOCHECKBOX | WS_TABSTOP,
-                  28, top + 24, 510, 22, IDC_BLUR);
+    // ---- left column: motion blur, general, updates
+    const int lx = 12, lw = 400, ix = lx + 16, iw = lw - 32;
+    int y = top;
+    Ctl(L"BUTTON", L"Motion blur", BS_GROUPBOX, lx, y, lw, 158, 0, true);
+    HWND cb = Ctl(L"BUTTON", TR(L"Motion blur su Roblox   (Ctrl+Alt+B)", L"Motion blur in Roblox   (Ctrl+Alt+B)"),
+                  BS_AUTOCHECKBOX | WS_TABSTOP, ix, y + 24, iw, 22, IDC_BLUR);
     SendMessageW(cb, BM_SETCHECK, g_enabled ? BST_CHECKED : BST_UNCHECKED, 0);
-    Ctl(L"STATIC", TR(L"Lunghezza della scia", L"Trail length"), SS_LEFT, 28, top + 62, 150, 20, 0);
-    HWND tb = Ctl(TRACKBAR_CLASSW, L"", TBS_HORZ | TBS_AUTOTICKS | WS_TABSTOP, 180, top + 56, 290, 30, IDC_AMOUNT);
+    Ctl(L"STATIC", TR(L"Lunghezza scia", L"Trail length"), SS_LEFT, ix, y + 60, 104, 20, 0);
+    HWND tb = Ctl(TRACKBAR_CLASSW, L"", TBS_HORZ | TBS_AUTOTICKS | WS_TABSTOP, ix + 104, y + 54, 204, 30, IDC_AMOUNT);
     SendMessageW(tb, TBM_SETRANGE, TRUE, MAKELPARAM(25, 400));
     SendMessageW(tb, TBM_SETTICFREQ, 25, 0);
     SendMessageW(tb, TBM_SETLINESIZE, 0, 25);
     SendMessageW(tb, TBM_SETPAGESIZE, 0, 50);
     SendMessageW(tb, TBM_SETPOS, TRUE, g_amountPct);
-    Ctl(L"STATIC", L"", SS_LEFT, 478, top + 62, 64, 20, IDC_AMOUNT_TXT, true);
+    Ctl(L"STATIC", L"", SS_LEFT, ix + 314, y + 60, 54, 20, IDC_AMOUNT_TXT, true);
     UpdateAmountText();
-    Ctl(L"STATIC", L"", SS_LEFT, 28, top + 94, 380, 34, IDC_BLURSTATE);
-    Ctl(L"BUTTON", TR(L"Apri il diario", L"Open the log"), WS_TABSTOP, 420, top + 96, 112, 26, IDC_OPENLOG);
+    Ctl(L"STATIC", L"", SS_LEFT, ix, y + 90, iw, 36, IDC_BLURSTATE);
+    Ctl(L"BUTTON", TR(L"Apri il diario", L"Open the log"), WS_TABSTOP, ix + iw - 120, y + 126, 120, 24, IDC_OPENLOG);
     UpdateBlurState();
     SetTimer(g_settings, 1, 1000, nullptr);
 
-    int y2 = top + 146;
-    Ctl(L"BUTTON", TR(L"Ottimizzazione Roblox  (compatibile con Froststrap, Bloxstrap, Fishstrap)",
-                      L"Roblox optimization  (works with Froststrap, Bloxstrap, Fishstrap)"), BS_GROUPBOX, 12, y2, 536,
-        258, 0, true);
+    y = top + 170;
+    Ctl(L"BUTTON", TR(L"Generale", L"General"), BS_GROUPBOX, lx, y, lw, 84, 0, true);
+    HWND as = Ctl(L"BUTTON", TR(L"Avvia SecretBlox con Windows", L"Start SecretBlox with Windows"), BS_AUTOCHECKBOX | WS_TABSTOP,
+                  ix, y + 24, iw, 22, IDC_AUTOSTART);
+    SendMessageW(as, BM_SETCHECK, g_autostart ? BST_CHECKED : BST_UNCHECKED, 0);
+    Ctl(L"STATIC", TR(L"Lingua", L"Language"), SS_LEFT, ix, y + 55, 64, 20, 0);
+    HWND lang = Ctl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, ix + 68, y + 51, 180, 120, IDC_LANG);
+    SendMessageW(lang, CB_ADDSTRING, 0, (LPARAM)TR(L"Come Windows", L"Like Windows"));
+    SendMessageW(lang, CB_ADDSTRING, 0, (LPARAM)L"Italiano");
+    SendMessageW(lang, CB_ADDSTRING, 0, (LPARAM)L"English");
+    SendMessageW(lang, CB_SETCURSEL, g_language, 0);
+
+    y = top + 266;
+    Ctl(L"BUTTON", TR(L"Aggiornamenti", L"Updates"), BS_GROUPBOX, lx, y, lw, 136, 0, true);
+    HWND uc = Ctl(L"BUTTON", TR(L"Avvisami quando esce una nuova versione", L"Tell me when a new version comes out"),
+                  BS_AUTOCHECKBOX | WS_TABSTOP, ix, y + 24, iw, 22, IDC_UPDCHECK);
+    SendMessageW(uc, BM_SETCHECK, g_updCheck ? BST_CHECKED : BST_UNCHECKED, 0);
+    Ctl(L"STATIC", L"", SS_LEFT, ix, y + 54, iw, 36, IDC_VERSION);
+    Ctl(L"BUTTON", TR(L"Aggiorna", L"Update"), WS_TABSTOP, ix, y + 96, 140, 28, IDC_UPDATE, true);
+    Ctl(L"BUTTON", TR(L"Chiudi", L"Close"), WS_TABSTOP, lx + lw - 116, H - 50, 116, 28, IDC_CLOSE);
+
+    // ---- right column: Roblox optimization, profile and every choice on one page
+    const int rx = 424, rw = W - 12 - rx, jx = rx + 16, jw = rw - 32;
+    y = top;
+    Ctl(L"BUTTON", TR(L"Ottimizzazione Roblox  (anche con Froststrap, Bloxstrap, Fishstrap)",
+                      L"Roblox optimization  (also with Froststrap, Bloxstrap, Fishstrap)"), BS_GROUPBOX, rx, y, rw,
+        H - 12 - top, 0, true);
     WCHAR hw[300];
     swprintf_s(hw, TR(L"Il tuo PC: %s, %.0f GB di memoria video, %.0f GB di RAM.\nProfilo consigliato: %s.",
                       L"Your PC: %s, %.0f GB video memory, %.0f GB RAM.\nRecommended profile: %s."), g_hw.gpu,
                g_hw.vramGB, g_hw.ramGB, ProfileName(g_hw.tier));
-    Ctl(L"STATIC", hw, SS_LEFT, 28, y2 + 22, 504, 46, IDC_HW);
-    Ctl(L"STATIC", TR(L"Profilo", L"Profile"), SS_LEFT, 28, y2 + 78, 60, 20, 0);
-    HWND combo = Ctl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, 92, y2 + 74, 280, 200, IDC_PROFILE);
+    Ctl(L"STATIC", hw, SS_LEFT, jx, y + 22, jw, 36, IDC_HW);
+    Ctl(L"STATIC", TR(L"Profilo", L"Profile"), SS_LEFT, jx, y + 68, 60, 20, 0, true);
+    HWND combo = Ctl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, jx + 64, y + 64, 260, 200, IDC_PROFILE);
     for (int i = 0; i < 5; i++) {
         WCHAR item[96];
         if (i == 0) swprintf_s(item, TR(L"Automatico (%s)", L"Automatic (%s)"), ProfileName(g_hw.tier));
@@ -2464,198 +2543,43 @@ static void ShowSettings() {
         SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)item);
     }
     SendMessageW(combo, CB_SETCURSEL, g_profile, 0);
-    Ctl(L"BUTTON", TR(L"Applica", L"Apply"), BS_DEFPUSHBUTTON | WS_TABSTOP, 392, y2 + 73, 140, 28, IDC_APPLY);
+    Ctl(L"STATIC", TR(L"Sopra al profilo puoi scegliere tu (Automatico = decide il profilo):",
+                      L"On top of the profile you can choose (Automatic = the profile decides):"),
+        SS_LEFT, jx, y + 100, jw, 20, 0);
+    const int cellW = jw / 2;   // two choices per row
+    for (int row = 0; row < 7; row++) {
+        const OptRow& o = kOptRows[row];
+        int cx = jx + (row % 2) * cellW, cy = y + 124 + (row / 2) * 32;
+        Ctl(L"STATIC", TR(o.it, o.en), SS_LEFT, cx, cy + 4, 112, 20, 0);
+        HWND c = Ctl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, cx + 114, cy, cellW - 126, 200,
+                     IDC_FIRST_OPT + row);
+        for (int i = 0; i < o.count; i++) SendMessageW(c, CB_ADDSTRING, 0, (LPARAM)TR(o.itemsIt[i], o.itemsEn[i]));
+        SendMessageW(c, CB_SETDROPPEDWIDTH, Sc(170), 0);
+    }
+    int cy = y + 124 + 4 * 32 + 4;
+    Ctl(L"BUTTON", TR(L"Luce più semplice (+FPS)", L"Simpler lighting (+FPS)"), BS_AUTOCHECKBOX | WS_TABSTOP, jx, cy,
+        cellW - 8, 22, IDC_VOXEL);
+    Ctl(L"BUTTON", TR(L"Cielo grigio semplice (+FPS)", L"Plain grey sky (+FPS)"), BS_AUTOCHECKBOX | WS_TABSTOP,
+        jx + cellW, cy, cellW - 8, 22, IDC_SKY);
+    Ctl(L"BUTTON", TR(L"Interfaccia nitida (no scala DPI)", L"Sharp interface (no DPI scaling)"),
+        BS_AUTOCHECKBOX | WS_TABSTOP, jx, cy + 24, cellW - 8, 22, IDC_DPI);
+    Ctl(L"BUTTON", TR(L"Scheda video più potente (portatili)", L"Strongest graphics card (laptops)"),
+        BS_AUTOCHECKBOX | WS_TABSTOP, jx + cellW, cy + 24, cellW - 8, 22, IDC_GPU);
+    FillOptions(g_settings);
     Ctl(L"STATIC",
-        TR(L"Solo FastFlag permesse da Roblox: nessun rischio di ban. Le tue FastFlag restano dove sono. Limite FPS a 240. "
-           L"Qualità massima non toglie FPS; sui PC deboli alza le FPS togliendo le cose pesanti (luci voxel, MSAA, erba).",
-           L"Only FastFlags allowed by Roblox: no ban risk. Your own FastFlags stay as they are. FPS limit 240. "
-           L"Max quality costs no FPS; on weak PCs it raises FPS by removing heavy things (voxel lighting, MSAA, grass)."),
-        SS_LEFT, 28, y2 + 108, 504, 58, 0);
-    Ctl(L"STATIC", L"", SS_LEFT, 28, y2 + 168, 504, 52, IDC_STATUS);
-    Ctl(L"BUTTON", TR(L"Ripristina originali", L"Restore originals"), WS_TABSTOP, 28, y2 + 222, 170, 26, IDC_RESTORE);
-    Ctl(L"BUTTON", TR(L"Altre opzioni...", L"More options..."), WS_TABSTOP, 210, y2 + 222, 170, 26, IDC_MORE);
-
-    int y3 = y2 + 270;
-    Ctl(L"BUTTON", TR(L"Generale", L"General"), BS_GROUPBOX, 12, y3, 536, 84, 0, true);
-    HWND as = Ctl(L"BUTTON", TR(L"Avvia SecretBlox con Windows", L"Start SecretBlox with Windows"), BS_AUTOCHECKBOX | WS_TABSTOP,
-                  28, y3 + 24, 260, 22, IDC_AUTOSTART);
-    SendMessageW(as, BM_SETCHECK, g_autostart ? BST_CHECKED : BST_UNCHECKED, 0);
-    Ctl(L"STATIC", TR(L"Lingua", L"Language"), SS_LEFT, 300, y3 + 27, 70, 20, 0);
-    HWND lang = Ctl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, 372, y3 + 22, 160, 120, IDC_LANG);
-    SendMessageW(lang, CB_ADDSTRING, 0, (LPARAM)TR(L"Come Windows", L"Like Windows"));
-    SendMessageW(lang, CB_ADDSTRING, 0, (LPARAM)L"Italiano");
-    SendMessageW(lang, CB_ADDSTRING, 0, (LPARAM)L"English");
-    SendMessageW(lang, CB_SETCURSEL, g_language, 0);
-    HWND uc = Ctl(L"BUTTON", TR(L"Avvisami quando esce una nuova versione", L"Tell me when a new version comes out"),
-                  BS_AUTOCHECKBOX | WS_TABSTOP, 28, y3 + 52, 400, 22, IDC_UPDCHECK);
-    SendMessageW(uc, BM_SETCHECK, g_updCheck ? BST_CHECKED : BST_UNCHECKED, 0);
-    Ctl(L"STATIC", L"", SS_LEFT, 12, y3 + 98, 310, 20, IDC_VERSION);
-    Ctl(L"BUTTON", TR(L"Aggiorna", L"Update"), WS_TABSTOP, 330, y3 + 92, 110, 28, IDC_UPDATE, true);
-    Ctl(L"BUTTON", TR(L"Chiudi", L"Close"), WS_TABSTOP, 448, y3 + 92, 100, 28, IDC_CLOSE);
+        TR(L"Solo FastFlag permesse da Roblox: nessun rischio di ban, e le tue FastFlag restano dove sono. Le scelte valgono "
+           L"dalla prossima volta che apri Roblox.",
+           L"Only FastFlags allowed by Roblox: no ban risk, and your own FastFlags stay as they are. Choices take effect the "
+           L"next time you open Roblox."),
+        SS_LEFT, jx, cy + 50, jw, 36, 0);
+    Ctl(L"STATIC", L"", SS_LEFT, jx, cy + 90, jw, 54, IDC_STATUS);
+    Ctl(L"BUTTON", TR(L"Applica", L"Apply"), BS_DEFPUSHBUTTON | WS_TABSTOP, jx, H - 50, 130, 28, IDC_APPLY, true);
+    Ctl(L"BUTTON", TR(L"Tutto automatico", L"All automatic"), WS_TABSTOP, jx + 140, H - 50, 160, 28, IDC_AUTOOPT);
+    Ctl(L"BUTTON", TR(L"Ripristina originali", L"Restore originals"), WS_TABSTOP, jx + jw - 180, H - 50, 180, 28, IDC_RESTORE);
     UpdateVersionLine();
     UpdateStatus();
     ShowWindow(g_settings, SW_SHOW);
     SetForegroundWindow(g_settings);
-}
-
-// ---------------------------------------------------------------- "More options" window
-
-#define IDA_FIRST_COMBO 201   // 201..207: the choices below, in this order
-#define IDA_VOXEL 211
-#define IDA_SKY 212
-#define IDA_DPI 213
-#define IDA_GPU 214
-#define IDA_AUTO 220
-#define IDA_APPLY 221
-#define IDA_CLOSE 222
-#define IDA_STATUS 223
-static HWND g_advWnd;
-static SIZE g_advSize;
-
-struct AdvRow { const WCHAR* it; const WCHAR* en; int count; const WCHAR* itemsIt[5]; const WCHAR* itemsEn[5]; };
-static const AdvRow kAdvRows[7] = {
-    {L"Motore grafico", L"Graphics engine", 4, {L"Automatico", L"DirectX 11", L"Vulkan", L"OpenGL"},
-     {L"Automatic", L"DirectX 11", L"Vulkan", L"OpenGL"}},
-    {L"Dettaglio grafico", L"Graphics detail", 5, {L"Automatico", L"Basso", L"Medio", L"Alto", L"Massimo"},
-     {L"Automatic", L"Low", L"Medium", L"High", L"Highest"}},
-    {L"Texture", L"Textures", 5, {L"Automatiche", L"Basse", L"Medie", L"Alte", L"Massime"},
-     {L"Automatic", L"Low", L"Medium", L"High", L"Highest"}},
-    {L"Anti-aliasing (MSAA)", L"Anti-aliasing (MSAA)", 4, {L"Automatico", L"Spento", L"2x", L"4x"},
-     {L"Automatic", L"Off", L"2x", L"4x"}},
-    {L"Erba", L"Grass", 4, {L"Automatica", L"Come nel gioco", L"Ferma", L"Niente erba"},
-     {L"Automatic", L"As in the game", L"Still", L"No grass"}},
-    {L"Distanza dei dettagli", L"Detail distance", 4, {L"Automatica", L"Vicina (più FPS)", L"Media", L"Lontana (più dettagli)"},
-     {L"Automatic", L"Near (more FPS)", L"Medium", L"Far (more detail)"}},
-    {L"Limite FPS", L"FPS limit", 5, {L"Automatico (240)", L"60", L"120", L"144", L"240"},
-     {L"Automatic (240)", L"60", L"120", L"144", L"240"}},
-};
-
-static int* AdvValue(int row) {
-    int* v[7] = {&g_adv.renderer, &g_adv.detail, &g_adv.textures, &g_adv.msaa, &g_adv.grass, &g_adv.lod, &g_adv.fps};
-    return v[row];
-}
-
-static void FillAdvanced(HWND h) {
-    for (int r = 0; r < 7; r++) SendDlgItemMessageW(h, IDA_FIRST_COMBO + r, CB_SETCURSEL, *AdvValue(r), 0);
-    CheckDlgButton(h, IDA_VOXEL, g_adv.voxel ? BST_CHECKED : BST_UNCHECKED);
-    CheckDlgButton(h, IDA_SKY, g_adv.sky ? BST_CHECKED : BST_UNCHECKED);
-    CheckDlgButton(h, IDA_DPI, g_adv.dpi ? BST_CHECKED : BST_UNCHECKED);
-    CheckDlgButton(h, IDA_GPU, g_adv.gpu ? BST_CHECKED : BST_UNCHECKED);
-}
-
-static LRESULT CALLBACK AdvancedProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
-    switch (msg) {
-        case WM_GETMINMAXINFO:   // one size, like the settings window
-            if (g_advSize.cx) {
-                MINMAXINFO* mm = (MINMAXINFO*)lp;
-                mm->ptMinTrackSize = mm->ptMaxTrackSize = mm->ptMaxSize = POINT{g_advSize.cx, g_advSize.cy};
-                return 0;
-            }
-            break;
-        case WM_WINDOWPOSCHANGING: {
-            WINDOWPOS* pos = (WINDOWPOS*)lp;
-            if (g_advSize.cx && !(pos->flags & SWP_NOSIZE) && pos->cx > 200 && pos->cy > 100 && pos->x > -30000) {
-                pos->cx = g_advSize.cx;
-                pos->cy = g_advSize.cy;
-            }
-            break;
-        }
-        case WM_CTLCOLORSTATIC:
-        case WM_CTLCOLORBTN:
-            SetBkColor((HDC)wp, GetSysColor(COLOR_WINDOW));
-            return (LRESULT)GetSysColorBrush(COLOR_WINDOW);
-        case WM_COMMAND:
-            switch (LOWORD(wp)) {
-                case IDA_AUTO:
-                    g_adv = Advanced();
-                    FillAdvanced(h);
-                    SetDlgItemTextW(h, IDA_STATUS, TR(L"Tutto su automatico: premi Applica.", L"All set to automatic: click Apply."));
-                    break;
-                case IDA_APPLY: {
-                    for (int r = 0; r < 7; r++) {
-                        int v = (int)SendDlgItemMessageW(h, IDA_FIRST_COMBO + r, CB_GETCURSEL, 0, 0);
-                        *AdvValue(r) = v < 0 ? 0 : v;
-                    }
-                    g_adv.voxel = IsDlgButtonChecked(h, IDA_VOXEL) == BST_CHECKED;
-                    g_adv.sky = IsDlgButtonChecked(h, IDA_SKY) == BST_CHECKED;
-                    g_adv.dpi = IsDlgButtonChecked(h, IDA_DPI) == BST_CHECKED;
-                    g_adv.gpu = IsDlgButtonChecked(h, IDA_GPU) == BST_CHECKED;
-                    SaveAdvanced();
-                    ApplyProfile();
-                    UpdateStatus();
-                    Log("options: renderer %d detail %d textures %d msaa %d grass %d lod %d fps %d voxel %d sky %d dpi %d gpu %d",
-                        g_adv.renderer, g_adv.detail, g_adv.textures, g_adv.msaa, g_adv.grass, g_adv.lod, g_adv.fps,
-                        g_adv.voxel, g_adv.sky, g_adv.dpi, g_adv.gpu);
-                    SetDlgItemTextW(h, IDA_STATUS,
-                                    RobloxRunning()
-                                        ? TR(L"Fatto. Vale dalla prossima volta che apri Roblox (il limite FPS appena lo chiudi).",
-                                             L"Done. It takes effect the next time you open Roblox (the FPS limit as soon as you close it).")
-                                        : TR(L"Fatto. Vale dalla prossima volta che apri Roblox.",
-                                             L"Done. It takes effect the next time you open Roblox."));
-                    break;
-                }
-                case IDA_CLOSE:
-                    DestroyWindow(h);
-                    break;
-            }
-            return 0;
-        case WM_CLOSE:
-            DestroyWindow(h);
-            return 0;
-        case WM_DESTROY:
-            g_advWnd = nullptr;
-            return 0;
-    }
-    return DefWindowProcW(h, msg, wp, lp);
-}
-
-static void ShowAdvanced() {
-    if (g_advWnd) {
-        ShowWindow(g_advWnd, SW_RESTORE);
-        SetForegroundWindow(g_advWnd);
-        return;
-    }
-    const int W = 470, H = 520;
-    DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-    RECT r = {0, 0, Sc(W), Sc(H)};
-    AdjustWindowRectExForDpi(&r, style, FALSE, 0, g_dpi);
-    g_advSize = SIZE{r.right - r.left, r.bottom - r.top};
-    g_advWnd = CreateWindowExW(0, L"SecretBloxAdvanced", TR(L"SecretBlox: altre opzioni", L"SecretBlox: more options"), style,
-                               CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, g_settings, nullptr,
-                               g_inst, nullptr);
-    if (!g_advWnd) return;
-    HWND h = g_advWnd;
-    CtlIn(h, L"STATIC",
-          TR(L"Solo FastFlag permesse da Roblox (nessun rischio di ban). \"Automatico\" lascia decidere al profilo. "
-             L"Le scelte valgono dalla prossima volta che apri Roblox.",
-             L"Only FastFlags allowed by Roblox (no ban risk). \"Automatic\" lets the profile decide. "
-             L"Choices take effect the next time you open Roblox."),
-          SS_LEFT, 16, 12, 438, 52, 0);
-    for (int row = 0; row < 7; row++) {
-        const AdvRow& a = kAdvRows[row];
-        int y = 72 + row * 34;
-        CtlIn(h, L"STATIC", TR(a.it, a.en), SS_LEFT, 16, y + 4, 180, 20, 0);
-        HWND c = CtlIn(h, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, 200, y, 254, 200, IDA_FIRST_COMBO + row);
-        for (int i = 0; i < a.count; i++) SendMessageW(c, CB_ADDSTRING, 0, (LPARAM)TR(a.itemsIt[i], a.itemsEn[i]));
-    }
-    int y = 72 + 7 * 34 + 4;
-    CtlIn(h, L"BUTTON", TR(L"Luce più semplice (luci voxel in pausa: più FPS)", L"Simpler lighting (voxel lighting paused: more FPS)"),
-          BS_AUTOCHECKBOX | WS_TABSTOP, 16, y, 438, 22, IDA_VOXEL);
-    CtlIn(h, L"BUTTON", TR(L"Cielo grigio semplice (più FPS sui PC deboli)", L"Plain grey sky (more FPS on weak PCs)"),
-          BS_AUTOCHECKBOX | WS_TABSTOP, 16, y + 26, 438, 22, IDA_SKY);
-    CtlIn(h, L"BUTTON", TR(L"Interfaccia nitida sugli schermi con zoom (niente scala DPI)",
-                           L"Sharp interface on zoomed screens (no DPI scaling)"),
-          BS_AUTOCHECKBOX | WS_TABSTOP, 16, y + 52, 438, 22, IDA_DPI);
-    CtlIn(h, L"BUTTON", TR(L"Roblox sulla scheda video più potente (portatili con due schede)",
-                           L"Roblox on the strongest graphics card (laptops with two)"),
-          BS_AUTOCHECKBOX | WS_TABSTOP, 16, y + 78, 438, 22, IDA_GPU);
-    CtlIn(h, L"STATIC", L"", SS_LEFT, 16, y + 110, 438, 36, IDA_STATUS);
-    CtlIn(h, L"BUTTON", TR(L"Tutto automatico", L"All automatic"), WS_TABSTOP, 16, H - 44, 150, 28, IDA_AUTO);
-    CtlIn(h, L"BUTTON", TR(L"Applica", L"Apply"), BS_DEFPUSHBUTTON | WS_TABSTOP, 246, H - 44, 100, 28, IDA_APPLY);
-    CtlIn(h, L"BUTTON", TR(L"Chiudi", L"Close"), WS_TABSTOP, 354, H - 44, 100, 28, IDA_CLOSE);
-    FillAdvanced(h);
-    ShowWindow(h, SW_SHOW);
-    SetForegroundWindow(h);
 }
 
 // ---------------------------------------------------------------- tray, main loop
@@ -2849,9 +2773,6 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
     sc.hIcon = bigIcon;
     sc.hIconSm = smallIcon;
     RegisterClassExW(&sc);
-    sc.lpfnWndProc = AdvancedProc;
-    sc.lpszClassName = L"SecretBloxAdvanced";
-    RegisterClassExW(&sc);
 
     WNDCLASSW wc = {};
     wc.lpfnWndProc = WndProc;
@@ -2894,7 +2815,6 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
         while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
             if (m.message == WM_QUIT) g_quit = true;
             if (g_settings && IsDialogMessageW(g_settings, &m)) continue;
-            if (g_advWnd && IsDialogMessageW(g_advWnd, &m)) continue;
             TranslateMessage(&m);
             DispatchMessageW(&m);
         }

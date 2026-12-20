@@ -4,7 +4,7 @@
 
 <h1 align="center">SecretBlox <sup>alpha</sup></h1>
 
-<p align="center"><b>Alpha (1.9):</b> it works, but it is still being tested and can show glitches. On Windows and Mac, on low-end PCs (games under about 50 FPS), the blur turns itself down, because it is drawn one picture late and would show a second, shifted copy of the scene.</p>
+<p align="center"><b>Alpha (1.9.1):</b> it works, but it is still being tested and can show glitches. On Windows and Mac, on low-end PCs (games under about 50 FPS), the blur turns itself down, because it is drawn one picture late and would show a second, shifted copy of the scene.</p>
 
 <p align="center">
   Real motion blur for Roblox and automatic optimization, for Windows, Mac and Linux.<br>
@@ -23,7 +23,7 @@
 
 - **In-game motion blur**: when you move or turn the camera, whatever moves is blurred along its own direction of motion. The HUD, chat and anything standing still stay sharp, and so do rain, particles and effects that move on their own. Fences, brick walls, grass, smoke and sparks no longer tear into blocks: the camera's overall motion guides the estimate. It turns on by itself when you play.
 - **Roblox optimization** (Windows and Linux): it looks at your PC and picks the right profile, from *Max quality* (sharper textures, no FPS cost) to *Max performance* for weak PCs. It only uses FastFlags allowed by Roblox, so there is no ban risk, and it always makes a copy before changing anything. "Restore originals" puts everything back.
-- **More options** (Windows and Linux, since 1.9): on top of the profile you can choose graphics detail, textures, anti-aliasing, grass, detail distance, simpler lighting, plain sky, graphics engine and, on Windows, Roblox's frame rate limit and the fast graphics card on laptops with two.
+- **More optimization choices** (Windows and Linux, since 1.9): on top of the profile you can choose graphics detail, textures, anti-aliasing, grass, detail distance, simpler lighting, plain sky, graphics engine and, on Windows, Roblox's frame rate limit and the fast graphics card on laptops with two.
 - **Automatic updates** (since 1.9): SecretBlox tells you when a new version is out. On Windows one click installs it and keeps your settings; on Linux it is one entry in the menu; on Mac the menu opens the new download.
 - **English and Italian**: it follows your system's language, and you can change it in the settings.
 
@@ -40,7 +40,7 @@
 2. If "Windows protected your PC" appears, click **More info → Run anyway** (this happens with programs without a paid signature).
 3. Choose the language and follow the setup. No administrator rights needed.
 
-SecretBlox stays next to the clock: click its icon for the settings (blur strength, profile, language, start with Windows), right-click for the menu. **Ctrl+Alt+B** turns the blur on and off. **More options…** in the settings has the extra optimization choices; when a new version is out, the settings show an **Update** button. If you use Froststrap or Bloxstrap, a profile applies the next time Roblox starts.
+SecretBlox stays next to the clock: click its icon for the settings (blur strength, profile, language, start with Windows), right-click for the menu. **Ctrl+Alt+B** turns the blur on and off. The settings are one window: motion blur, general and updates on the left, the whole Roblox optimization (profile and every choice) on the right. When a new version is out, an **Update** button appears there. If you use Froststrap or Bloxstrap, a profile applies the next time Roblox starts.
 
 ## Mac
 
