@@ -79,6 +79,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Check that every part says the same version
         run: sh tools/check-version.sh
+      - name: Check the translations (every text translated, tables up to date)
+        run: python3 i18n/make.py --check
       - uses: actions/download-artifact@v4
         with:
           path: dist

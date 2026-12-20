@@ -9,7 +9,7 @@ APP=build/SecretBlox.app
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 SDK=$(xcrun --sdk macosx --show-sdk-path)
 for ARCH in arm64 x86_64; do
-  swiftc -O -sdk "$SDK" -target "$ARCH-apple-macos13.0" main.swift -o "build/SecretBlox-$ARCH"
+  swiftc -O -sdk "$SDK" -target "$ARCH-apple-macos13.0" main.swift lang.swift -o "build/SecretBlox-$ARCH"
 done
 lipo -create build/SecretBlox-arm64 build/SecretBlox-x86_64 -output "$APP/Contents/MacOS/SecretBlox"
 cp Info.plist "$APP/Contents/Info.plist"

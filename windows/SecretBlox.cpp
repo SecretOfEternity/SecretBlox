@@ -38,7 +38,11 @@
 #include <commctrl.h>
 #include <winhttp.h>
 #include <bcrypt.h>
+#include <wincodec.h>
+#include <algorithm>
 #include <string>
+#include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #ifndef WDA_EXCLUDEFROMCAPTURE
@@ -61,9 +65,16 @@ static bool g_debugDump = false;     // testing: save a few pictures of the blur
 static int g_profile = 0;            // optimizer: 0 automatic, 1 max quality, 2 balanced, 3 performance, 4 leave Roblox alone
 static bool g_gbsPending = false;    // quality and frame rate still to be written into Roblox's settings (when it closes)
 static bool g_firstRun = false;      // no settings file yet
-static int g_language = 0;           // 0 like Windows, 1 Italian, 2 English
-static bool g_it = false;            // Italian texts (else English)
-#define TR(it, en) (g_it ? (it) : (en))
+// 0 like Windows, 1 Italian, 2 English, 3 Romanian, 4 Spanish (Spain), 5 Spanish (Mexico), 6 Portuguese (Portugal),
+// 7 Portuguese (Brazil), 8 French (France), 9 French (Canada)
+static int g_language = 0;
+static int g_lang = 2;               // the language in use, 1-9
+static bool g_it = false;            // Italian texts
+static int g_serverSort = 0;         // launcher: servers by 0 lowest ping, 1 most players, 2 fewest players
+// Every text is written in Italian and English in the code; the other languages look the English text up in
+// lang.inc (written by i18n/make.py from i18n/strings.txt). A text not found there stays in English.
+static const WCHAR* Tr(const WCHAR* it, const WCHAR* en);
+#define TR(it, en) Tr(it, en)
 
 // What the motion blur is doing, for the settings window
 enum BlurState { BS_WAITING, BS_ACTIVE, BS_OFF, BS_NO_EXCLUDE, BS_FAILED };
@@ -72,8 +83,40 @@ static WCHAR g_failText[160];       // why the last set-up failed
 static WCHAR g_gameName[64];        // the Roblox found in front
 
 static void PickLanguage() {
-    g_it = g_language == 1 || (g_language == 0 && PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_ITALIAN);
+    g_lang = g_language;
+    if (g_lang < 1 || g_lang > 9) {   // like Windows
+        LANGID id = GetUserDefaultUILanguage();
+        int p = PRIMARYLANGID(id), sub = SUBLANGID(id);
+        g_lang = p == LANG_ITALIAN      ? 1
+               : p == LANG_ROMANIAN     ? 3
+               : p == LANG_SPANISH      ? (sub == SUBLANG_SPANISH || sub == SUBLANG_SPANISH_MODERN ? 4 : 5)
+               : p == LANG_PORTUGUESE   ? (sub == SUBLANG_PORTUGUESE_BRAZILIAN ? 7 : 6)
+               : p == LANG_FRENCH       ? (sub == SUBLANG_FRENCH_CANADIAN ? 9 : 8)
+                                        : 2;
+    }
+    g_it = g_lang == 1;
 }
+
+#include "lang.inc"
+static const WCHAR* Tr(const WCHAR* it, const WCHAR* en) {
+    if (g_lang == 1) return it;
+    if (g_lang < 3 || g_lang > 9) return en;
+    static std::unordered_map<std::wstring, int> index;
+    if (index.empty())
+        for (int i = 0; i < (int)(sizeof(kTrText) / sizeof(kTrText[0])); i++) index[kTrText[i][0]] = i;
+    auto f = index.find(en);
+    if (f == index.end()) return en;
+    const WCHAR* const* row = kTrText[f->second];
+    int c = g_lang - 2;   // 1 ro, 2 es, 3 es-MX, 4 pt, 5 pt-BR, 6 fr, 7 fr-CA
+    const WCHAR* v = row[c];
+    if (!v && (c == 3 || c == 5 || c == 7)) v = row[c - 1];
+    return v ? v : en;
+}
+
+// The languages, as each one calls itself (the settings window's list)
+static const WCHAR* const kLanguageNames[10] = {nullptr, L"Italiano", L"English", L"Română", L"Español (España)",
+                                                 L"Español (México)", L"Português (Portugal)", L"Português (Brasil)",
+                                                 L"Français (France)", L"Français (Canada)"};
 
 static void Log(const char* fmt, ...) {
     static WCHAR path[MAX_PATH];
@@ -149,10 +192,11 @@ static void LoadSettings() {
     g_autostart = IniInt(L"autostart", 1) != 0;
     g_profile = Clamp(IniInt(L"profile", 0), 0, 4);
     g_gbsPending = IniInt(L"gbs_pending", 0) != 0;
-    g_language = Clamp(IniInt(L"language", 0), 0, 2);
+    g_language = Clamp(IniInt(L"language", 0), 0, 9);
     PickLanguage();
     g_updCheck = IniInt(L"update_check", 1) != 0;
     g_updForce = GetPrivateProfileIntW(L"blur", L"update_force", 0, g_iniPath) != 0;
+    g_serverSort = Clamp(GetPrivateProfileIntW(L"blur", L"server_sort", 0, g_iniPath), 0, 2);
     g_adv.renderer = Clamp(IniInt(L"adv_renderer", 0), 0, 3);
     g_adv.detail = Clamp(IniInt(L"adv_detail", 0), 0, 4);
     g_adv.textures = Clamp(IniInt(L"adv_textures", 0), 0, 4);
@@ -915,8 +959,8 @@ struct Gpu {
 static Gpu g;
 // The version: the build number decides which is newer (the update check compares it with the one published on
 // GitHub next to the downloads); the name is what people see. Both must match the VERSION file (CI checks it).
-#define SB_BUILD 20
-#define SB_VERSION L"1.9.1 alpha"
+#define SB_BUILD 21
+#define SB_VERSION L"1.10 alpha"
 
 static HWND g_overlay;
 static LARGE_INTEGER g_freq;
@@ -1599,7 +1643,8 @@ static const int kFpsCap = 240;              // the highest frame rate limit Rob
 static const WCHAR* ProfileName(int p) {
     static const WCHAR* it[5] = {L"Automatico", L"Qualità massima", L"Bilanciato", L"Prestazioni massime", L"Non modificare Roblox"};
     static const WCHAR* en[5] = {L"Automatic", L"Max quality", L"Balanced", L"Max performance", L"Leave Roblox alone"};
-    return (g_it ? it : en)[p < 0 || p > 4 ? 0 : p];
+    p = p < 0 || p > 4 ? 0 : p;
+    return TR(it[p], en[p]);
 }
 
 // ---- the PC ----
@@ -2005,8 +2050,10 @@ static char g_updSha[65];
 static WCHAR g_updFile[MAX_PATH];
 static int g_updState;   // 0 nothing new, 1 a newer version exists, 2 downloading it, 3 the download failed
 
-static bool HttpGet(const WCHAR* path, std::string& out, size_t maxBytes) {
+// GET https://host/path. status (if given) gets the HTTP status, 0 when there was no answer.
+static bool HttpGet(const WCHAR* host, const WCHAR* path, std::string& out, size_t maxBytes, int* statusOut = nullptr) {
     out.clear();
+    if (statusOut) *statusOut = 0;
     HINTERNET ses = WinHttpOpen(L"SecretBlox", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
                                 WINHTTP_NO_PROXY_BYPASS, 0);
     if (!ses)   // Windows before 8.1
@@ -2014,7 +2061,7 @@ static bool HttpGet(const WCHAR* path, std::string& out, size_t maxBytes) {
     if (!ses) return false;
     WinHttpSetTimeouts(ses, 10000, 10000, 15000, 30000);
     bool ok = false;
-    HINTERNET con = WinHttpConnect(ses, kUpdHost, INTERNET_DEFAULT_HTTPS_PORT, 0);
+    HINTERNET con = WinHttpConnect(ses, host, INTERNET_DEFAULT_HTTPS_PORT, 0);
     HINTERNET req = con ? WinHttpOpenRequest(con, L"GET", path, nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
                                              WINHTTP_FLAG_SECURE)
                         : nullptr;
@@ -2024,6 +2071,7 @@ static bool HttpGet(const WCHAR* path, std::string& out, size_t maxBytes) {
         DWORD status = 0, sz = sizeof(status);
         WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX,
                             &status, &sz, WINHTTP_NO_HEADER_INDEX);
+        if (statusOut) *statusOut = (int)status;
         if (status == 200) {
             ok = true;
             for (;;) {
@@ -2069,7 +2117,7 @@ static DWORD WINAPI UpdateCheckThread(LPVOID) {
     std::string t, sha;
     std::wstring ver;
     int build = 0;
-    if (HttpGet(kUpdInfoPath, t, 4096) && ParseVersionInfo(t, build, ver, sha)) {
+    if (HttpGet(kUpdHost, kUpdInfoPath, t, 4096) && ParseVersionInfo(t, build, ver, sha)) {
         Log("update check: published build %d (%ls), this is %d", build, ver.c_str(), SB_BUILD);
         if ((build > SB_BUILD || (g_updForce && build == SB_BUILD)) && sha.size() == 64) {
             g_updBuild = build;
@@ -2107,7 +2155,7 @@ static bool Sha256Hex(const std::string& data, char out[65]) {
 static DWORD WINAPI UpdateDownloadThread(LPVOID) {
     std::string data;
     char sha[65] = "";
-    bool ok = HttpGet(kUpdSetupPath, data, 64 << 20) && data.size() > 100000 && Sha256Hex(data, sha) &&
+    bool ok = HttpGet(kUpdHost, kUpdSetupPath, data, 64 << 20) && data.size() > 100000 && Sha256Hex(data, sha) &&
               !_stricmp(sha, g_updSha);
     if (ok) {
         WCHAR tmp[MAX_PATH];
@@ -2128,6 +2176,463 @@ static void StartUpdate() {
     HANDLE t = CreateThread(nullptr, 0, UpdateDownloadThread, nullptr, 0, nullptr);
     if (t) CloseHandle(t);
     else { InterlockedExchange(&g_updBusy, 0); g_updState = 3; }
+}
+
+// ---------------------------------------------------------------- launcher: the last games played and their servers
+// The games come from Roblox's own log files: every join writes "! Joining game '<server>' place <id>" and
+// "game_join_loadtime: placeid:<id>, ..., universeid:<id>". SecretBlox keeps them in recent.txt, so they stay after
+// Roblox deletes its old logs. Names, icons and the list of public servers come from Roblox's public web API, without
+// logging in: SecretBlox never touches the Roblox account. Joining opens
+// roblox://experiences/start?placeId=...&gameInstanceId=..., Roblox's own link, so Froststrap and Bloxstrap start the
+// game as usual.
+
+#define WM_RECENT (WM_APP + 9)     // lp: std::vector<RecentGame>* from the scan thread
+#define WM_SERVERS (WM_APP + 10)   // lp: ServerList* from the server thread
+#define LAUNCH_TILES 6
+#define RECENT_KEEP 12
+
+struct RecentGame {
+    long long universe = 0, rootPlace = 0, lastPlace = 0, lastTime = 0;   // lastTime: unix seconds
+    std::string job;       // the server of the last visit
+    std::wstring name;
+};
+struct ServerInfo { std::string id; int playing = 0, maxPlayers = 0, ping = 0; double fps = 0; };
+struct ServerList { int serial = 0, status = 0; long long place = 0; std::vector<ServerInfo> servers; };
+
+static std::vector<RecentGame> g_recent;   // UI thread
+static volatile LONG g_recentBusy;
+static volatile LONG g_srvSerial;
+static long long g_logSeen;                // newest Roblox log time the scan was started for (UI thread)
+
+static std::wstring Utf8ToW(const std::string& s) {
+    if (s.empty()) return std::wstring();
+    int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), nullptr, 0);
+    std::wstring w(n, 0);
+    MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), &w[0], n);
+    return w;
+}
+static std::string WToUtf8(const std::wstring& w) {
+    if (w.empty()) return std::string();
+    int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), nullptr, 0, nullptr, nullptr);
+    std::string s(n, 0);
+    WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), &s[0], n, nullptr, nullptr);
+    return s;
+}
+
+// Game names often carry emoji, which the window's font cannot draw: they are left out.
+static std::wstring CleanName(const std::wstring& in) {
+    std::wstring out;
+    for (size_t i = 0; i < in.size(); i++) {
+        wchar_t c = in[i];
+        if (c >= 0xD800 && c <= 0xDFFF) continue;                                     // emoji (outside the BMP)
+        if ((c >= 0x2600 && c <= 0x27BF) || (c >= 0x2B00 && c <= 0x2BFF) || c == 0xFE0F || c == 0x200D || c == 0x20E3)
+            continue;                                                                 // symbols, joiners
+        if (c == L'\t' || c == L'\r' || c == L'\n') c = L' ';
+        if (c == L' ' && (out.empty() || out.back() == L' ')) continue;
+        out += c;
+    }
+    while (!out.empty() && out.back() == L' ') out.pop_back();
+    // brackets left empty by a removed emoji: "[] Pet Simulator" -> "Pet Simulator"
+    for (const wchar_t* e : {L"[] ", L"() ", L"[ ] "})
+        if (!out.compare(0, wcslen(e), e)) out.erase(0, wcslen(e));
+    return out.empty() ? L"?" : out;
+}
+
+// ---- a small JSON reader, enough for the answers of Roblox's web API
+struct Json {
+    enum Type { Null, Bool, Num, Str, Arr, Obj } t = Null;
+    double n = 0;
+    std::string s;
+    std::vector<Json> a;
+    std::vector<std::pair<std::string, Json>> o;
+    const Json* get(const char* k) const {
+        for (auto& p : o)
+            if (p.first == k) return &p.second;
+        return nullptr;
+    }
+    double num(const char* k) const { const Json* j = get(k); return j && j->t == Num ? j->n : 0; }
+    std::string str(const char* k) const { const Json* j = get(k); return j && j->t == Str ? j->s : std::string(); }
+};
+static void JsonSkip(const char*& p, const char* e) {
+    while (p < e && (*p == ' ' || *p == '\n' || *p == '\r' || *p == '\t')) p++;
+}
+static void PutUtf8(std::string& s, unsigned c) {
+    if (c < 0x80) s += (char)c;
+    else if (c < 0x800) { s += (char)(0xC0 | c >> 6); s += (char)(0x80 | (c & 63)); }
+    else if (c < 0x10000) { s += (char)(0xE0 | c >> 12); s += (char)(0x80 | (c >> 6 & 63)); s += (char)(0x80 | (c & 63)); }
+    else {
+        s += (char)(0xF0 | c >> 18); s += (char)(0x80 | (c >> 12 & 63));
+        s += (char)(0x80 | (c >> 6 & 63)); s += (char)(0x80 | (c & 63));
+    }
+}
+static bool JsonParse(const char*& p, const char* e, Json& out, int depth = 0) {
+    if (depth > 40) return false;
+    JsonSkip(p, e);
+    if (p >= e) return false;
+    if (*p == '{' || *p == '[') {
+        bool obj = *p == '{';
+        out.t = obj ? Json::Obj : Json::Arr;
+        p++;
+        JsonSkip(p, e);
+        if (p < e && *p == (obj ? '}' : ']')) { p++; return true; }
+        for (;;) {
+            if (obj) {
+                Json k;
+                if (!JsonParse(p, e, k, depth + 1) || k.t != Json::Str) return false;
+                JsonSkip(p, e);
+                if (p >= e || *p != ':') return false;
+                p++;
+                out.o.push_back({k.s, Json()});
+                if (!JsonParse(p, e, out.o.back().second, depth + 1)) return false;
+            } else {
+                out.a.push_back(Json());
+                if (!JsonParse(p, e, out.a.back(), depth + 1)) return false;
+            }
+            JsonSkip(p, e);
+            if (p < e && *p == ',') { p++; continue; }
+            if (p < e && *p == (obj ? '}' : ']')) { p++; return true; }
+            return false;
+        }
+    }
+    if (*p == '"') {
+        out.t = Json::Str;
+        for (p++; p < e && *p != '"'; p++) {
+            if (*p != '\\') { out.s += *p; continue; }
+            if (++p >= e) return false;
+            switch (*p) {
+                case 'n': out.s += '\n'; break;
+                case 't': out.s += '\t'; break;
+                case 'r': out.s += '\r'; break;
+                case 'b': case 'f': break;
+                case 'u': {
+                    if (e - p < 5) return false;
+                    unsigned c = (unsigned)strtoul(std::string(p + 1, 4).c_str(), nullptr, 16);
+                    p += 4;
+                    if (c >= 0xD800 && c < 0xDC00 && e - p >= 7 && p[1] == '\\' && p[2] == 'u') {
+                        unsigned lo = (unsigned)strtoul(std::string(p + 3, 4).c_str(), nullptr, 16);
+                        if (lo >= 0xDC00 && lo < 0xE000) { c = 0x10000 + ((c - 0xD800) << 10) + (lo - 0xDC00); p += 6; }
+                    }
+                    PutUtf8(out.s, c);
+                    break;
+                }
+                default: out.s += *p;
+            }
+        }
+        if (p >= e) return false;
+        p++;
+        return true;
+    }
+    if (e - p >= 4 && !strncmp(p, "true", 4)) { out.t = Json::Bool; out.n = 1; p += 4; return true; }
+    if (e - p >= 5 && !strncmp(p, "false", 5)) { out.t = Json::Bool; p += 5; return true; }
+    if (e - p >= 4 && !strncmp(p, "null", 4)) { p += 4; return true; }
+    char* end = nullptr;
+    std::string num(p, std::min<size_t>(e - p, 40));
+    out.n = strtod(num.c_str(), &end);
+    if (end == num.c_str()) return false;
+    out.t = Json::Num;
+    p += end - num.c_str();
+    return true;
+}
+static bool JsonFrom(const std::string& text, Json& j) {
+    const char* p = text.c_str();
+    return JsonParse(p, p + text.size(), j);
+}
+
+// ---- Roblox's logs
+static long long FileTimeToUnix(const FILETIME& ft) {
+    ULARGE_INTEGER u;
+    u.LowPart = ft.dwLowDateTime;
+    u.HighPart = ft.dwHighDateTime;
+    return (long long)(u.QuadPart / 10000000ULL) - 11644473600LL;
+}
+static long long NowUnix() {
+    FILETIME ft;
+    GetSystemTimeAsFileTime(&ft);
+    return FileTimeToUnix(ft);
+}
+static long long IsoToUnix(const char* p, size_t len) {   // "2026-12-20T21:46:04..." (UTC) -> unix seconds, 0 if none
+    if (len < 19 || p[4] != '-' || p[7] != '-' || p[10] != 'T' || p[13] != ':') return 0;
+    int y = atoi(p), m = atoi(p + 5), d = atoi(p + 8);
+    if (y < 2000 || m < 1 || m > 12 || d < 1 || d > 31) return 0;
+    y -= m <= 2;   // days since 1970-01-01 (H. Hinnant's days_from_civil)
+    int era = y / 400, yoe = y - era * 400, doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+    long long days = era * 146097LL + (yoe * 365 + yoe / 4 - yoe / 100 + doy) - 719468;
+    return days * 86400 + atoi(p + 11) * 3600 + atoi(p + 14) * 60 + atoi(p + 17);
+}
+
+static std::vector<std::wstring> RobloxLogDirs() {   // the player's, and the Microsoft Store app's
+    std::wstring local = Env(L"LOCALAPPDATA");
+    std::vector<std::wstring> dirs = {local + L"\\Roblox\\logs"};
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW((local + L"\\Packages\\ROBLOXCORPORATION.ROBLOX_*").c_str(), &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do dirs.push_back(local + L"\\Packages\\" + fd.cFileName + L"\\LocalState\\logs");
+        while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    return dirs;
+}
+
+template <class F> static void ForEachPlayerLog(F fn) {   // fn(path, last write time as a 64-bit FILETIME)
+    for (auto& d : RobloxLogDirs()) {
+        WIN32_FIND_DATAW fd;
+        HANDLE h = FindFirstFileW((d + L"\\*.log").c_str(), &fd);
+        if (h == INVALID_HANDLE_VALUE) continue;
+        do {
+            if (!wcsstr(fd.cFileName, L"_Player_") || wcsstr(fd.cFileName, L"CrashHandler")) continue;
+            long long t = ((long long)fd.ftLastWriteTime.dwHighDateTime << 32) | fd.ftLastWriteTime.dwLowDateTime;
+            fn(d + L"\\" + fd.cFileName, t);
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+}
+static long long NewestLogTime() {
+    long long m = 0;
+    ForEachPlayerLog([&](const std::wstring&, long long t) { if (t > m) m = t; });
+    return m;
+}
+
+static RecentGame* FindGame(std::vector<RecentGame>& v, long long universe) {
+    for (auto& g : v)
+        if (g.universe == universe) return &g;
+    return nullptr;
+}
+
+static void ParseJoins(const std::string& t, std::vector<RecentGame>& games);
+
+// The joins in one log (read while Roblox may still be writing it).
+static void ReadJoins(const std::wstring& path, std::vector<RecentGame>& games) {
+    HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                           OPEN_EXISTING, 0, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return;
+    LARGE_INTEGER size = {};
+    GetFileSizeEx(f, &size);
+    DWORD n = (DWORD)std::min<LONGLONG>(size.QuadPart, 64LL << 20), got = 0;
+    std::string t(n, 0);
+    if (n && !ReadFile(f, &t[0], n, &got, nullptr)) got = 0;
+    CloseHandle(f);
+    t.resize(got);
+    ParseJoins(t, games);
+}
+
+// The joins written in a Roblox log: the server ("! Joining game '<id>' place <place>") and then the place, its game
+// and the time ("<time> ... game_join_loadtime: placeid:<place>, ..., universeid:<game>").
+static void ParseJoins(const std::string& t, std::vector<RecentGame>& games) {
+    std::string job;
+    long long jobPlace = 0;
+    static const char kJoin[] = "! Joining game '", kLoad[] = "game_join_loadtime: placeid:", kUni[] = "universeid:";
+    size_t pos = 0;
+    while (pos < t.size()) {
+        size_t e = t.find('\n', pos);
+        if (e == std::string::npos) e = t.size();
+        const char* line = t.c_str() + pos;
+        size_t len = e - pos;
+        pos = e + 1;
+        std::string_view v(line, len);
+        size_t a = v.find(kJoin);
+        if (a != std::string_view::npos) {
+            size_t q = v.find('\'', a + sizeof(kJoin) - 1);
+            if (q != std::string_view::npos) {
+                job.assign(v.substr(a + sizeof(kJoin) - 1, q - (a + sizeof(kJoin) - 1)));
+                size_t pl = v.find(" place ", q);
+                jobPlace = pl != std::string_view::npos ? atoll(line + pl + 7) : 0;
+                if (job.size() > 64 || job.find_first_not_of("0123456789abcdefABCDEF-") != std::string::npos) job.clear();
+            }
+            continue;
+        }
+        a = v.find(kLoad);
+        if (a == std::string_view::npos) continue;
+        long long place = atoll(line + a + sizeof(kLoad) - 1);
+        size_t u = v.find(kUni, a);
+        long long universe = u != std::string_view::npos ? atoll(line + u + sizeof(kUni) - 1) : 0;
+        long long when = IsoToUnix(line, len);
+        if (place <= 0 || universe <= 0 || when <= 0) continue;
+        RecentGame* g = FindGame(games, universe);
+        if (!g) {
+            games.push_back(RecentGame());
+            g = &games.back();
+            g->universe = universe;
+        }
+        if (when >= g->lastTime) {
+            g->lastTime = when;
+            g->lastPlace = place;
+            g->job = jobPlace == place ? job : std::string();
+        }
+    }
+}
+
+static std::wstring RecentPath() { return std::wstring(g_dir) + L"recent.txt"; }
+static std::wstring IconPath(long long universe) {
+    return std::wstring(g_dir) + L"icone\\" + std::to_wstring(universe) + L".png";
+}
+
+// recent.txt: "mark=<newest log read>", then one game per line: universe, start place, last place, last time,
+// last server, name (tab separated, UTF-8)
+static void LoadRecent(std::vector<RecentGame>& games, long long& mark) {
+    games.clear();
+    mark = 0;
+    std::string t;
+    if (!ReadAll(RecentPath(), t)) return;
+    size_t pos = 0;
+    while (pos < t.size()) {
+        size_t e = t.find('\n', pos);
+        if (e == std::string::npos) e = t.size();
+        std::string line = t.substr(pos, e - pos);
+        pos = e + 1;
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (!line.compare(0, 5, "mark=")) { mark = atoll(line.c_str() + 5); continue; }
+        std::vector<std::string> f;
+        size_t p = 0;
+        for (;;) {
+            size_t tab = line.find('\t', p);
+            f.push_back(line.substr(p, tab == std::string::npos ? std::string::npos : tab - p));
+            if (tab == std::string::npos) break;
+            p = tab + 1;
+        }
+        if (f.size() < 6 || atoll(f[0].c_str()) <= 0) continue;
+        RecentGame g;
+        g.universe = atoll(f[0].c_str());
+        g.rootPlace = atoll(f[1].c_str());
+        g.lastPlace = atoll(f[2].c_str());
+        g.lastTime = atoll(f[3].c_str());
+        g.job = f[4];
+        g.name = Utf8ToW(f[5]);
+        games.push_back(g);
+    }
+}
+static void SaveRecent(const std::vector<RecentGame>& games, long long mark) {
+    std::string t = "# SecretBlox: the last games played (for the launcher)\nmark=" + std::to_string(mark) + "\n";
+    for (auto& g : games)
+        t += std::to_string(g.universe) + "\t" + std::to_string(g.rootPlace) + "\t" + std::to_string(g.lastPlace) + "\t" +
+             std::to_string(g.lastTime) + "\t" + g.job + "\t" + WToUtf8(g.name) + "\n";
+    WriteAll(RecentPath(), t);
+}
+
+static bool SplitUrl(const std::string& url, std::wstring& host, std::wstring& path) {   // https only
+    if (url.compare(0, 8, "https://")) return false;
+    size_t slash = url.find('/', 8);
+    if (slash == std::string::npos) return false;
+    host = Utf8ToW(url.substr(8, slash - 8));
+    path = Utf8ToW(url.substr(slash));
+    return !host.empty();
+}
+
+static DWORD WINAPI RecentThread(LPVOID forceArg) {
+    static long long lastMeta;   // only this thread (one at a time) touches it
+    bool force = forceArg != nullptr;
+    std::vector<RecentGame> games;
+    long long mark = 0, newest = 0;
+    LoadRecent(games, mark);
+    newest = mark;
+    ForEachPlayerLog([&](const std::wstring& p, long long t) {
+        if (t <= mark) return;   // read before and not changed since
+        ReadJoins(p, games);
+        newest = std::max(newest, t);
+    });
+    std::sort(games.begin(), games.end(), [](const RecentGame& a, const RecentGame& b) { return a.lastTime > b.lastTime; });
+    if (games.size() > RECENT_KEEP) games.resize(RECENT_KEEP);
+
+    // names and icons: when something is missing, and otherwise every half hour (names change with events)
+    long long now = NowUnix();
+    bool missing = false;
+    std::wstring ids;
+    for (auto& g : games) {
+        if (g.name.empty() || !g.rootPlace || !Exists(IconPath(g.universe))) missing = true;
+        ids += (ids.empty() ? L"" : L",") + std::to_wstring(g.universe);
+    }
+    int namesStatus = -1, iconsGot = 0;
+    if (!games.empty() && (missing || force || now - lastMeta > 1800)) {
+        lastMeta = now;
+        std::string body;
+        if (HttpGet(L"games.roblox.com", (L"/v1/games?universeIds=" + ids).c_str(), body, 1 << 20, &namesStatus)) {
+            Json j;
+            if (JsonFrom(body, j) && j.get("data"))
+                for (auto& d : j.get("data")->a)
+                    if (RecentGame* g = FindGame(games, (long long)d.num("id"))) {
+                        if (d.num("rootPlaceId") > 0) g->rootPlace = (long long)d.num("rootPlaceId");
+                        if (!d.str("name").empty()) g->name = CleanName(Utf8ToW(d.str("name")));
+                    }
+        }
+        // icons: fetched again after 3 days (games change them)
+        std::wstring need;
+        for (auto& g : games) {
+            WIN32_FILE_ATTRIBUTE_DATA fa;
+            bool fresh = GetFileAttributesExW(IconPath(g.universe).c_str(), GetFileExInfoStandard, &fa) &&
+                         now - FileTimeToUnix(fa.ftLastWriteTime) < 3 * 86400;
+            if (!fresh) need += (need.empty() ? L"" : L",") + std::to_wstring(g.universe);
+        }
+        if (!need.empty() &&
+            HttpGet(L"thumbnails.roblox.com",
+                    (L"/v1/games/icons?universeIds=" + need + L"&returnPolicy=PlaceHolder&size=150x150&format=Png&isCircular=false").c_str(),
+                    body, 1 << 20)) {
+            Json j;
+            CreateDirectoryW((std::wstring(g_dir) + L"icone").c_str(), nullptr);
+            if (JsonFrom(body, j) && j.get("data"))
+                for (auto& d : j.get("data")->a) {
+                    std::wstring host, path;
+                    std::string png;
+                    long long id = (long long)d.num("targetId");
+                    if (id > 0 && d.str("state") == "Completed" && SplitUrl(d.str("imageUrl"), host, path) &&
+                        HttpGet(host.c_str(), path.c_str(), png, 4 << 20) && png.size() > 8 && !png.compare(1, 3, "PNG") &&
+                        WriteAll(IconPath(id), png))
+                        iconsGot++;
+                }
+        }
+    }
+    SaveRecent(games, newest);
+    Log("launcher: %d recent games%s", (int)games.size(),
+        namesStatus < 0 ? "" : (std::string(", names: HTTP ") + std::to_string(namesStatus) + ", new icons: " +
+                                std::to_string(iconsGot)).c_str());
+    PostMessageW(g_overlay, WM_RECENT, 0, (LPARAM)new std::vector<RecentGame>(games));
+    InterlockedExchange(&g_recentBusy, 0);
+    return 0;
+}
+
+static void StartRecentScan(bool force) {
+    if (InterlockedCompareExchange(&g_recentBusy, 1, 0)) return;
+    HANDLE t = CreateThread(nullptr, 0, RecentThread, force ? (LPVOID)1 : nullptr, 0, nullptr);
+    if (t) CloseHandle(t);
+    else InterlockedExchange(&g_recentBusy, 0);
+}
+
+struct ServerRequest { int serial, sort; long long place; };
+static DWORD WINAPI ServersThread(LPVOID arg) {
+    ServerRequest r = *(ServerRequest*)arg;
+    delete (ServerRequest*)arg;
+    ServerList* out = new ServerList;
+    out->serial = r.serial;
+    out->place = r.place;
+    WCHAR path[200];
+    swprintf_s(path, L"/v1/games/%lld/servers/Public?sortOrder=%s&excludeFullGames=true&limit=100", r.place,
+               r.sort == 2 ? L"Asc" : L"Desc");
+    std::string body;
+    if (HttpGet(L"games.roblox.com", path, body, 4 << 20, &out->status)) {
+        Json j;
+        if (JsonFrom(body, j) && j.get("data"))
+            for (auto& d : j.get("data")->a) {
+                ServerInfo s;
+                s.id = d.str("id");
+                s.playing = (int)d.num("playing");
+                s.maxPlayers = (int)d.num("maxPlayers");
+                s.ping = (int)d.num("ping");
+                s.fps = d.num("fps");
+                if (!s.id.empty() && s.id.size() <= 64 && s.id.find_first_not_of("0123456789abcdefABCDEF-") == std::string::npos)
+                    out->servers.push_back(s);
+            }
+    }
+    Log("launcher: servers of place %lld: HTTP %d, %d servers", r.place, out->status, (int)out->servers.size());
+    PostMessageW(g_overlay, WM_SERVERS, 0, (LPARAM)out);
+    return 0;
+}
+
+static bool JoinRoblox(long long place, const std::string& job) {   // job empty: any server
+    WCHAR url[256];
+    if (job.empty()) swprintf_s(url, L"roblox://experiences/start?placeId=%lld", place);
+    else swprintf_s(url, L"roblox://experiences/start?placeId=%lld&gameInstanceId=%hs", place, job.c_str());
+    HINSTANCE r = ShellExecuteW(nullptr, L"open", url, nullptr, nullptr, SW_SHOWNORMAL);
+    Log("launcher: join place %lld %s%s -> %s", place, job.empty() ? "(any server)" : "server ", job.c_str(),
+        (INT_PTR)r > 32 ? "ok" : "no roblox:// handler");
+    return (INT_PTR)r > 32;
 }
 
 // ---------------------------------------------------------------- settings window
@@ -2160,7 +2665,8 @@ static HINSTANCE g_inst;
 static void UpdateTray();
 
 static int Sc(int v) { return MulDiv(v, g_dpi, 96); }
-static const int kSetW = 1000, kSetH = 574;   // the settings window's inside, at 100 % scale
+static const int kSetW = 1000, kSetH = 768;   // the settings window's inside, at 100 % scale
+static int g_fontDpi;
 
 static void UpdateStatus() {
     if (!g_settings) return;
@@ -2223,6 +2729,274 @@ static HWND CtlIn(HWND parent, const WCHAR* cls, const WCHAR* text, DWORD style,
 }
 static HWND Ctl(const WCHAR* cls, const WCHAR* text, DWORD style, int x, int y, int w, int h, int id, bool bold = false) {
     return CtlIn(g_settings, cls, text, style, x, y, w, h, id, bold);
+}
+
+// ---- the launcher in the settings window
+#define IDC_TILE 301   // 301..306: the last games played
+#define IDC_PLAY 310
+#define IDC_REJOIN 311
+#define IDC_SRVLIST 312
+#define IDC_JOINSRV 313
+#define IDC_SRVREFRESH 314
+#define IDC_SRVSORT 315
+#define IDC_SRVLABEL 316
+#define IDC_NOGAMES 317
+#define IDC_LASTPLAYED 318
+
+static HBITMAP g_tileIcon[LAUNCH_TILES];
+static int g_tileIconSize;
+static int g_tileSel;                      // index into g_recent
+static std::vector<ServerInfo> g_servers;  // as shown in the list
+static IWICImagingFactory* g_wic;
+
+// A game icon (PNG) as a premultiplied 32-bit bitmap of size x size, with rounded corners.
+static HBITMAP LoadPngIcon(const std::wstring& path, int size) {
+    if (!g_wic && FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&g_wic))))
+        return nullptr;
+    IWICBitmapDecoder* dec = nullptr;
+    IWICBitmapFrameDecode* frame = nullptr;
+    IWICBitmapScaler* scaler = nullptr;
+    IWICFormatConverter* conv = nullptr;
+    HBITMAP bmp = nullptr;
+    if (SUCCEEDED(g_wic->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnLoad, &dec)) &&
+        SUCCEEDED(dec->GetFrame(0, &frame)) && SUCCEEDED(g_wic->CreateBitmapScaler(&scaler)) &&
+        SUCCEEDED(scaler->Initialize(frame, size, size, WICBitmapInterpolationModeFant)) &&
+        SUCCEEDED(g_wic->CreateFormatConverter(&conv)) &&
+        SUCCEEDED(conv->Initialize(scaler, GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0,
+                                   WICBitmapPaletteTypeCustom))) {
+        BITMAPINFO bi = {};
+        bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
+        bi.bmiHeader.biWidth = size;
+        bi.bmiHeader.biHeight = -size;
+        bi.bmiHeader.biPlanes = 1;
+        bi.bmiHeader.biBitCount = 32;
+        void* bits = nullptr;
+        bmp = CreateDIBSection(nullptr, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+        if (bmp && SUCCEEDED(conv->CopyPixels(nullptr, size * 4, size * size * 4, (BYTE*)bits))) {
+            float r = size * 0.18f;
+            BYTE* px = (BYTE*)bits;
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++) {
+                    float fx = x + 0.5f, fy = y + 0.5f;
+                    float cx = std::min(std::max(fx, r), size - r), cy = std::min(std::max(fy, r), size - r);
+                    float d = sqrtf((fx - cx) * (fx - cx) + (fy - cy) * (fy - cy));
+                    float cover = std::min(1.f, std::max(0.f, r - d + 0.5f));
+                    if (cover < 1.f)
+                        for (int c = 0; c < 4; c++) px[(y * size + x) * 4 + c] = (BYTE)(px[(y * size + x) * 4 + c] * cover);
+                }
+        } else if (bmp) {
+            DeleteObject(bmp);
+            bmp = nullptr;
+        }
+    }
+    Release(conv);
+    Release(scaler);
+    Release(frame);
+    Release(dec);
+    return bmp;
+}
+
+static void FreeTileIcons() {
+    for (auto& b : g_tileIcon)
+        if (b) { DeleteObject(b); b = nullptr; }
+}
+static void LoadTileIcons() {
+    FreeTileIcons();
+    g_tileIconSize = Sc(72);
+    for (int i = 0; i < LAUNCH_TILES && i < (int)g_recent.size(); i++)
+        g_tileIcon[i] = LoadPngIcon(IconPath(g_recent[i].universe), g_tileIconSize);
+}
+
+static std::wstring GameName(const RecentGame& g) {
+    if (!g.name.empty()) return g.name;
+    WCHAR b[64];
+    swprintf_s(b, TR(L"Gioco %lld", L"Game %lld"), g.rootPlace ? g.rootPlace : g.lastPlace);
+    return b;
+}
+
+static std::wstring Ago(long long t) {
+    long long d = std::max(0LL, NowUnix() - t);
+    WCHAR b[96];
+    if (d < 90) return TR(L"adesso", L"just now");
+    if (d < 3600) swprintf_s(b, TR(L"%d minuti fa", L"%d minutes ago"), (int)(d / 60));
+    else if (d < 7200) return TR(L"un'ora fa", L"an hour ago");
+    else if (d < 86400) swprintf_s(b, TR(L"%d ore fa", L"%d hours ago"), (int)(d / 3600));
+    else if (d < 2 * 86400) return TR(L"ieri", L"yesterday");
+    else swprintf_s(b, TR(L"%d giorni fa", L"%d days ago"), (int)(d / 86400));
+    return b;
+}
+
+static void DrawTile(const DRAWITEMSTRUCT* di) {
+    int i = (int)di->CtlID - IDC_TILE;
+    HDC dc = di->hDC;
+    RECT rc = di->rcItem;
+    FillRect(dc, &rc, GetSysColorBrush(COLOR_WINDOW));
+    if (i < 0 || i >= (int)g_recent.size()) return;
+    bool sel = i == g_tileSel;
+    if (sel || (di->itemState & ODS_SELECTED)) {
+        HBRUSH br = CreateSolidBrush(RGB(243, 236, 255));
+        HPEN pen = CreatePen(PS_SOLID, Sc(2), RGB(127, 0, 255));
+        HGDIOBJ ob = SelectObject(dc, br), op = SelectObject(dc, pen);
+        RoundRect(dc, rc.left + Sc(1), rc.top + Sc(1), rc.right - Sc(1), rc.bottom - Sc(1), Sc(14), Sc(14));
+        SelectObject(dc, ob);
+        SelectObject(dc, op);
+        DeleteObject(br);
+        DeleteObject(pen);
+    }
+    int isz = g_tileIconSize, ix = rc.left + (rc.right - rc.left - isz) / 2, iy = rc.top + Sc(6);
+    if (g_tileIcon[i]) {
+        HDC mem = CreateCompatibleDC(dc);
+        HGDIOBJ old = SelectObject(mem, g_tileIcon[i]);
+        BLENDFUNCTION bf = {AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+        AlphaBlend(dc, ix, iy, isz, isz, mem, 0, 0, isz, isz, bf);
+        SelectObject(mem, old);
+        DeleteDC(mem);
+    } else {   // no picture (yet): a purple square with a question mark
+        HBRUSH br = CreateSolidBrush(RGB(70, 20, 120));
+        HGDIOBJ ob = SelectObject(dc, br), op = SelectObject(dc, GetStockObject(NULL_PEN));
+        RoundRect(dc, ix, iy, ix + isz, iy + isz, Sc(13), Sc(13));
+        SelectObject(dc, ob);
+        SelectObject(dc, op);
+        DeleteObject(br);
+        RECT q = {ix, iy, ix + isz, iy + isz};
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, RGB(230, 210, 255));
+        HGDIOBJ of = SelectObject(dc, g_fontBold);
+        DrawTextW(dc, L"?", 1, &q, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        SelectObject(dc, of);
+    }
+    RECT tr = {rc.left + Sc(4), iy + isz + Sc(3), rc.right - Sc(4), rc.bottom - Sc(2)};
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, GetSysColor(COLOR_WINDOWTEXT));
+    HGDIOBJ of = SelectObject(dc, sel ? g_fontBold : g_font);
+    std::wstring name = GameName(g_recent[i]);
+    DrawTextW(dc, name.c_str(), -1, &tr, DT_CENTER | DT_WORDBREAK | DT_END_ELLIPSIS | DT_EDITCONTROL | DT_NOPREFIX);
+    SelectObject(dc, of);
+    if (di->itemState & ODS_FOCUS) {
+        RECT f = rc;
+        InflateRect(&f, -Sc(4), -Sc(4));
+        DrawFocusRect(dc, &f);
+    }
+}
+
+static void RefreshLauncher() {
+    if (!g_settings) return;
+    int n = (int)std::min<size_t>(g_recent.size(), LAUNCH_TILES);
+    if (g_tileSel >= n) g_tileSel = 0;
+    for (int i = 0; i < LAUNCH_TILES; i++) {
+        HWND t = GetDlgItem(g_settings, IDC_TILE + i);
+        ShowWindow(t, i < n ? SW_SHOW : SW_HIDE);
+        InvalidateRect(t, nullptr, TRUE);
+    }
+    ShowWindow(GetDlgItem(g_settings, IDC_NOGAMES), n ? SW_HIDE : SW_SHOW);
+    EnableWindow(GetDlgItem(g_settings, IDC_PLAY), n > 0);
+    EnableWindow(GetDlgItem(g_settings, IDC_REJOIN), n > 0 && !g_recent[g_tileSel].job.empty());
+    EnableWindow(GetDlgItem(g_settings, IDC_JOINSRV), n > 0);
+    EnableWindow(GetDlgItem(g_settings, IDC_SRVREFRESH), n > 0);
+    std::wstring t;
+    if (n) t = std::wstring(TR(L"Ultima partita: ", L"Last played: ")) + Ago(g_recent[g_tileSel].lastTime);
+    SetDlgItemTextW(g_settings, IDC_LASTPLAYED, t.c_str());
+}
+
+static void RequestServers() {
+    if (!g_settings) return;
+    ListView_DeleteAllItems(GetDlgItem(g_settings, IDC_SRVLIST));
+    g_servers.clear();
+    int serial = InterlockedIncrement(&g_srvSerial);
+    if (g_recent.empty()) {
+        SetDlgItemTextW(g_settings, IDC_SRVLABEL, TR(L"Server", L"Servers"));
+        return;
+    }
+    const RecentGame& g = g_recent[g_tileSel];
+    SetDlgItemTextW(g_settings, IDC_SRVLABEL, TR(L"Cerco i server...", L"Looking for servers..."));
+    ServerRequest* r = new ServerRequest{serial, g_serverSort, g.rootPlace ? g.rootPlace : g.lastPlace};
+    HANDLE th = CreateThread(nullptr, 0, ServersThread, r, 0, nullptr);
+    if (th) CloseHandle(th);
+    else delete r;
+}
+
+static void ShowServers(const ServerList* s) {
+    if (!g_settings || s->serial != g_srvSerial || g_recent.empty()) return;
+    g_servers = s->servers;
+    if (g_serverSort == 0)
+        std::stable_sort(g_servers.begin(), g_servers.end(), [](const ServerInfo& a, const ServerInfo& b) {
+            return (a.ping > 0 ? a.ping : 99999) < (b.ping > 0 ? b.ping : 99999);
+        });
+    else if (g_serverSort == 1)
+        std::stable_sort(g_servers.begin(), g_servers.end(), [](const ServerInfo& a, const ServerInfo& b) { return a.playing > b.playing; });
+    else
+        std::stable_sort(g_servers.begin(), g_servers.end(), [](const ServerInfo& a, const ServerInfo& b) { return a.playing < b.playing; });
+    HWND list = GetDlgItem(g_settings, IDC_SRVLIST);
+    SendMessageW(list, WM_SETREDRAW, FALSE, 0);
+    ListView_DeleteAllItems(list);
+    for (int i = 0; i < (int)g_servers.size(); i++) {
+        const ServerInfo& v = g_servers[i];
+        WCHAR a[32], b[32], c[32];
+        swprintf_s(a, L"%d / %d", v.playing, v.maxPlayers);
+        if (v.ping > 0) swprintf_s(b, L"%d ms", v.ping);
+        else wcscpy_s(b, L"-");
+        swprintf_s(c, L"%.0f", v.fps);
+        LVITEMW it = {};
+        it.mask = LVIF_TEXT;
+        it.iItem = i;
+        it.pszText = a;
+        ListView_InsertItem(list, &it);
+        ListView_SetItemText(list, i, 1, b);
+        ListView_SetItemText(list, i, 2, c);
+    }
+    if (!g_servers.empty()) ListView_SetItemState(list, 0, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+    SendMessageW(list, WM_SETREDRAW, TRUE, 0);
+    InvalidateRect(list, nullptr, TRUE);
+    WCHAR t[160];
+    if (s->status == 200 && !g_servers.empty())
+        swprintf_s(t, TR(L"%d server con posti liberi", L"%d servers with free places"), (int)g_servers.size());
+    else wcscpy_s(t, s->status == 200 ? TR(L"Nessun server libero ora", L"No free server right now")
+                                      : TR(L"Server non disponibili", L"Servers not available"));
+    SetDlgItemTextW(g_settings, IDC_SRVLABEL, t);
+    if (s->status == 429)
+        SetDlgItemTextW(g_settings, IDC_LASTPLAYED, TR(L"Roblox chiede di aspettare: riprova tra poco.", L"Roblox asks to wait: try again soon."));
+    else if (s->status != 200)
+        SetDlgItemTextW(g_settings, IDC_LASTPLAYED, TR(L"Roblox non risponde (internet?).", L"Roblox does not answer (internet?)."));
+}
+
+static void LaunchJoin(long long place, const std::string& job) {
+    SetDlgItemTextW(g_settings, IDC_LASTPLAYED,
+                    JoinRoblox(place, job) ? TR(L"Apro Roblox...", L"Opening Roblox...")
+                                           : TR(L"Non trovo Roblox (manca roblox://).", L"Roblox not found (no roblox:// link)."));
+}
+
+static void JoinSelectedServer() {
+    if (g_recent.empty()) return;
+    int i = ListView_GetNextItem(GetDlgItem(g_settings, IDC_SRVLIST), -1, LVNI_SELECTED);
+    const RecentGame& g = g_recent[g_tileSel];
+    if (i < 0 || i >= (int)g_servers.size()) {
+        SetDlgItemTextW(g_settings, IDC_LASTPLAYED, TR(L"Scegli prima un server nella lista.", L"Pick a server in the list first."));
+        return;
+    }
+    LaunchJoin(g.rootPlace ? g.rootPlace : g.lastPlace, g_servers[i].id);
+}
+
+static void SelectTile(int i) {
+    if (i < 0 || i >= (int)g_recent.size() || i >= LAUNCH_TILES) return;
+    bool changed = i != g_tileSel;
+    g_tileSel = i;
+    RefreshLauncher();
+    if (changed) RequestServers();
+}
+
+// New list from the scan thread: keep the selected game selected.
+static void OnRecent(std::vector<RecentGame>* v) {
+    long long selUniverse = g_tileSel < (int)g_recent.size() ? g_recent[g_tileSel].universe : 0;
+    bool hadGames = !g_recent.empty();
+    g_recent = std::move(*v);
+    delete v;
+    g_tileSel = 0;
+    for (int i = 0; i < (int)g_recent.size() && i < LAUNCH_TILES; i++)
+        if (g_recent[i].universe == selUniverse) g_tileSel = i;
+    if (!g_settings) return;
+    LoadTileIcons();
+    RefreshLauncher();
+    if (!hadGames || g_recent.empty() || g_recent[g_tileSel].universe != selUniverse) RequestServers();
 }
 
 // The line at the bottom of the settings window: the version, or a newer one and its "Update" button.
@@ -2358,6 +3132,16 @@ static LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_CTLCOLORBTN:
             SetBkColor((HDC)wp, GetSysColor(COLOR_WINDOW));
             return (LRESULT)GetSysColorBrush(COLOR_WINDOW);
+        case WM_DRAWITEM: {
+            const DRAWITEMSTRUCT* di = (const DRAWITEMSTRUCT*)lp;
+            if (di->CtlID >= IDC_TILE && di->CtlID < IDC_TILE + LAUNCH_TILES) { DrawTile(di); return TRUE; }
+            break;
+        }
+        case WM_NOTIFY: {
+            const NMHDR* nm = (const NMHDR*)lp;
+            if (nm->idFrom == IDC_SRVLIST && (nm->code == NM_DBLCLK || nm->code == LVN_ITEMACTIVATE)) JoinSelectedServer();
+            break;
+        }
         case WM_HSCROLL:
             if ((HWND)lp == GetDlgItem(h, IDC_AMOUNT)) {
                 int v = (int)SendMessageW((HWND)lp, TBM_GETPOS, 0, 0);
@@ -2367,7 +3151,38 @@ static LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_COMMAND:
+            if (LOWORD(wp) >= IDC_TILE && LOWORD(wp) < IDC_TILE + LAUNCH_TILES) {   // a game: click selects, double click plays
+                int i = LOWORD(wp) - IDC_TILE;
+                SelectTile(i);
+                if (HIWORD(wp) == BN_DOUBLECLICKED && i < (int)g_recent.size())
+                    LaunchJoin(g_recent[i].rootPlace ? g_recent[i].rootPlace : g_recent[i].lastPlace, "");
+                return 0;
+            }
             switch (LOWORD(wp)) {
+                case IDOK:   // Enter: in the server list it joins that server
+                    if (GetFocus() == GetDlgItem(h, IDC_SRVLIST)) JoinSelectedServer();
+                    break;
+                case IDC_PLAY:
+                    if (!g_recent.empty())
+                        LaunchJoin(g_recent[g_tileSel].rootPlace ? g_recent[g_tileSel].rootPlace : g_recent[g_tileSel].lastPlace, "");
+                    break;
+                case IDC_REJOIN:
+                    if (!g_recent.empty() && !g_recent[g_tileSel].job.empty())
+                        LaunchJoin(g_recent[g_tileSel].lastPlace, g_recent[g_tileSel].job);
+                    break;
+                case IDC_JOINSRV:
+                    JoinSelectedServer();
+                    break;
+                case IDC_SRVREFRESH:
+                    RequestServers();
+                    break;
+                case IDC_SRVSORT:
+                    if (HIWORD(wp) == CBN_SELCHANGE) {
+                        g_serverSort = Clamp((int)SendDlgItemMessageW(h, IDC_SRVSORT, CB_GETCURSEL, 0, 0), 0, 2);
+                        SaveInt(L"server_sort", g_serverSort);
+                        RequestServers();
+                    }
+                    break;
                 case IDC_BLUR:
                     g_enabled = IsDlgButtonChecked(h, IDC_BLUR) == BST_CHECKED;
                     SaveEnabled();
@@ -2386,7 +3201,7 @@ static LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 case IDC_LANG:
                     if (HIWORD(wp) == CBN_SELCHANGE) {
                         int l = (int)SendDlgItemMessageW(h, IDC_LANG, CB_GETCURSEL, 0, 0);
-                        g_language = Clamp(l, 0, 2);
+                        g_language = Clamp(l, 0, 9);
                         SaveInt(L"language", g_language);
                         PickLanguage();
                         UpdateTray();
@@ -2452,6 +3267,7 @@ static LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_DESTROY:
             KillTimer(h, 1);
             g_settings = nullptr;
+            FreeTileIcons();
             return 0;
     }
     return DefWindowProcW(h, msg, wp, lp);
@@ -2463,23 +3279,82 @@ static void ShowSettings() {
         SetForegroundWindow(g_settings);
         return;
     }
-    g_dpi = GetDpiForSystem();
-    if (!g_font) {
+    const int W = kSetW, H = kSetH;
+    DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+    // the system's scale, made smaller when the window would not fit the screen (e.g. 150 % on a 1080p laptop)
+    RECT wa;
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
+    RECT r;
+    for (g_dpi = GetDpiForSystem();; g_dpi -= 4) {
+        r = RECT{0, 0, Sc(W), Sc(H)};
+        AdjustWindowRectExForDpi(&r, style, FALSE, 0, g_dpi);
+        if ((r.bottom - r.top <= wa.bottom - wa.top && r.right - r.left <= wa.right - wa.left) || g_dpi <= 64) break;
+    }
+    if (!g_bannerBmp) g_bannerBmp = (HBITMAP)LoadImageW(g_inst, MAKEINTRESOURCEW(2), IMAGE_BITMAP, 0, 0, LR_CREATEDIBSECTION);
+    if (!g_font || g_fontDpi != g_dpi) {
+        if (g_font) DeleteObject(g_font);
+        if (g_fontBold) DeleteObject(g_fontBold);
         g_font = CreateFontW(-MulDiv(9, g_dpi, 72), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0,
                              L"Comic Sans MS");
         g_fontBold = CreateFontW(-MulDiv(9, g_dpi, 72), 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0,
                                  CLEARTYPE_QUALITY, 0, L"Comic Sans MS");
-        g_bannerBmp = (HBITMAP)LoadImageW(g_inst, MAKEINTRESOURCEW(2), IMAGE_BITMAP, 0, 0, LR_CREATEDIBSECTION);
+        g_fontDpi = g_dpi;
     }
-    const int W = kSetW, H = kSetH;
-    DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-    RECT r = {0, 0, Sc(W), Sc(H)};
-    AdjustWindowRectExForDpi(&r, style, FALSE, 0, g_dpi);
     g_settingsSize = SIZE{r.right - r.left, r.bottom - r.top};
-    g_settings = CreateWindowExW(0, L"SecretBloxSettings", L"SecretBlox (alpha)", style, CW_USEDEFAULT, CW_USEDEFAULT,
-                                 r.right - r.left, r.bottom - r.top, nullptr, nullptr, g_inst, nullptr);
+    int wx = wa.left + std::max(0L, (wa.right - wa.left - g_settingsSize.cx) / 2);
+    int wy = wa.top + std::max(0L, (wa.bottom - wa.top - g_settingsSize.cy) / 2);
+    g_settings = CreateWindowExW(0, L"SecretBloxSettings", L"SecretBlox (alpha)", style, wx, wy, g_settingsSize.cx,
+                                 g_settingsSize.cy, nullptr, nullptr, g_inst, nullptr);
     if (!g_settings) return;
-    const int top = W * 120 / 1200 + 10;   // under the banner (1200 x 120 picture across the window)
+    const int bannerBottom = W * 120 / 1200 + 10;   // under the banner (1200 x 120 picture across the window)
+
+    // ---- launcher: the last games played (icons from Roblox) and their servers
+    {
+        const int gy = bannerBottom;
+        Ctl(L"BUTTON", TR(L"Gioca  (gli ultimi giochi a cui hai giocato)", L"Play  (the last games you played)"), BS_GROUPBOX,
+            12, gy, W - 24, 182, 0, true);
+        for (int i = 0; i < LAUNCH_TILES; i++)
+            Ctl(L"BUTTON", L"", BS_OWNERDRAW | WS_TABSTOP, 28 + i * 98, gy + 20, 92, 124, IDC_TILE + i);
+        Ctl(L"STATIC",
+            TR(L"Qui compariranno gli ultimi giochi a cui hai giocato su Roblox (anche con Froststrap e Bloxstrap). Entra in "
+               L"un gioco e poi torna qui: potrai rientrarci con un clic e scegliere il server.",
+               L"The last games you played on Roblox will show up here (also with Froststrap and Bloxstrap). Join a game, then "
+               L"come back: you can play it again with one click and pick the server."),
+            SS_LEFT, 28, gy + 40, 560, 70, IDC_NOGAMES);
+        Ctl(L"BUTTON", TR(L"Gioca", L"Play"), WS_TABSTOP, 28, gy + 146, 110, 28, IDC_PLAY, true);
+        Ctl(L"BUTTON", TR(L"Ultimo server", L"Last server"), WS_TABSTOP, 146, gy + 146, 140, 28, IDC_REJOIN);
+        Ctl(L"STATIC", L"", SS_LEFT | SS_ENDELLIPSIS, 296, gy + 152, 316, 20, IDC_LASTPLAYED);
+        const int sx = 628, sw = W - 28 - sx;
+        Ctl(L"STATIC", L"", SS_LEFT | SS_ENDELLIPSIS, sx, gy + 22, sw - 160, 20, IDC_SRVLABEL, true);
+        HWND sort = Ctl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, sx + sw - 154, gy + 18, 154, 120, IDC_SRVSORT);
+        SendMessageW(sort, CB_ADDSTRING, 0, (LPARAM)TR(L"Ping più basso", L"Lowest ping"));
+        SendMessageW(sort, CB_ADDSTRING, 0, (LPARAM)TR(L"Più giocatori", L"Most players"));
+        SendMessageW(sort, CB_ADDSTRING, 0, (LPARAM)TR(L"Meno giocatori", L"Fewest players"));
+        SendMessageW(sort, CB_SETCURSEL, g_serverSort, 0);
+        HWND list = Ctl(WC_LISTVIEWW, L"", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOSORTHEADER | WS_BORDER | WS_TABSTOP,
+                        sx, gy + 46, sw, 94, IDC_SRVLIST);
+        ListView_SetExtendedListViewStyle(list, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
+        const WCHAR* cols[3] = {TR(L"Giocatori", L"Players"), TR(L"Ping medio", L"Average ping"), L"FPS"};
+        const int colW[3] = {110, 120, 80};
+        for (int c = 0; c < 3; c++) {
+            LVCOLUMNW col = {};
+            col.mask = LVCF_TEXT | LVCF_WIDTH;
+            col.pszText = (LPWSTR)cols[c];
+            col.cx = Sc(colW[c]);
+            ListView_InsertColumn(list, c, &col);
+        }
+        Ctl(L"BUTTON", TR(L"Entra nel server", L"Join server"), WS_TABSTOP, sx, gy + 146, 170, 28, IDC_JOINSRV, true);
+        Ctl(L"BUTTON", TR(L"Aggiorna lista", L"Refresh list"), WS_TABSTOP, sx + sw - 140, gy + 146, 140, 28, IDC_SRVREFRESH);
+        if (g_recent.empty()) {   // what is already known, at once; the logs are read in the background
+            long long mark;
+            LoadRecent(g_recent, mark);
+        }
+        LoadTileIcons();
+        RefreshLauncher();
+        RequestServers();
+        StartRecentScan(false);
+    }
+    const int top = bannerBottom + 194;
 
     // ---- left column: motion blur, general, updates
     const int lx = 12, lw = 400, ix = lx + 16, iw = lw - 32;
@@ -2508,10 +3383,9 @@ static void ShowSettings() {
                   ix, y + 24, iw, 22, IDC_AUTOSTART);
     SendMessageW(as, BM_SETCHECK, g_autostart ? BST_CHECKED : BST_UNCHECKED, 0);
     Ctl(L"STATIC", TR(L"Lingua", L"Language"), SS_LEFT, ix, y + 55, 64, 20, 0);
-    HWND lang = Ctl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, ix + 68, y + 51, 180, 120, IDC_LANG);
+    HWND lang = Ctl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, ix + 68, y + 51, 200, 260, IDC_LANG);
     SendMessageW(lang, CB_ADDSTRING, 0, (LPARAM)TR(L"Come Windows", L"Like Windows"));
-    SendMessageW(lang, CB_ADDSTRING, 0, (LPARAM)L"Italiano");
-    SendMessageW(lang, CB_ADDSTRING, 0, (LPARAM)L"English");
+    for (int i = 1; i < 10; i++) SendMessageW(lang, CB_ADDSTRING, 0, (LPARAM)kLanguageNames[i]);
     SendMessageW(lang, CB_SETCURSEL, g_language, 0);
 
     y = top + 266;
@@ -2666,6 +3540,13 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             if (g_settings) DestroyWindow(g_settings);
             ShowSettings();
             return 0;
+        case WM_RECENT:
+            OnRecent((std::vector<RecentGame>*)lp);
+            return 0;
+        case WM_SERVERS:
+            ShowServers((const ServerList*)lp);
+            delete (ServerList*)lp;
+            return 0;
     }
     return DefWindowProcW(h, msg, wp, lp);
 }
@@ -2757,7 +3638,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
     RetireGameMotionBlur();
     DetectHardware();
 
-    INITCOMMONCONTROLSEX icc = {sizeof(icc), ICC_BAR_CLASSES | ICC_STANDARD_CLASSES};
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);   // for the game icons (Windows Imaging Component)
+    INITCOMMONCONTROLSEX icc = {sizeof(icc), ICC_BAR_CLASSES | ICC_STANDARD_CLASSES | ICC_LISTVIEW_CLASSES};
     InitCommonControlsEx(&icc);
     HICON bigIcon = (HICON)LoadImageW(inst, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXICON),
                                       GetSystemMetrics(SM_CYICON), 0);
@@ -2810,6 +3692,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
     LARGE_INTEGER started;
     QueryPerformanceCounter(&started);
     LONGLONG nextUpdateCheck = started.QuadPart + g_freq.QuadPart * 20;   // 20 s after start, then every 6 hours
+    LONGLONG nextLogCheck = started.QuadPart + g_freq.QuadPart * 30;
     while (!g_quit) {
         MSG m;
         while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
@@ -2826,6 +3709,15 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
         if (g_updCheck && now.QuadPart > nextUpdateCheck) {
             nextUpdateCheck = now.QuadPart + g_freq.QuadPart * 6 * 3600;
             CheckForUpdate();
+        }
+        // every minute: a Roblox log changed (a game was joined): the launcher's list is brought up to date
+        if (now.QuadPart > nextLogCheck) {
+            nextLogCheck = now.QuadPart + g_freq.QuadPart * 60;
+            long long newest = NewestLogTime();
+            if (newest > g_logSeen) {
+                g_logSeen = newest;
+                StartRecentScan(false);
+            }
         }
         if (now.QuadPart - lastCheck > g_freq.QuadPart * 2) {
             lastCheck = now.QuadPart;

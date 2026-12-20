@@ -13,8 +13,8 @@ import ScreenCaptureKit
 import ServiceManagement
 
 let robloxBundleIDs: Set<String> = ["com.roblox.RobloxPlayer"]
-let sbBuild = 20              // decides which version is newer (compared with version.txt on GitHub)
-let sbVersion = "1.9.1 alpha"
+let sbBuild = 21              // decides which version is newer (compared with version.txt on GitHub)
+let sbVersion = "1.10 alpha"
 let updInfoURL = URL(string: "https://github.com/SecretOfEternity/SecretBlox/releases/latest/download/version.txt")!
 let updZipURL = URL(string: "https://github.com/SecretOfEternity/SecretBlox/releases/latest/download/SecretBlox-Mac.zip")!
 let maxCaptureSide: CGFloat = 2560
@@ -52,20 +52,48 @@ enum Settings {
         get { let v = d.integer(forKey: "amount"); return v == 0 ? 100 : v }
         set { d.set(newValue, forKey: "amount") }
     }
-    /// "auto" (like macOS), "it" or "en"
+    /// "auto" (like macOS), or one of langCodes
     static var language: String {
         get { d.string(forKey: "language") ?? "auto" }
         set { d.set(newValue, forKey: "language") }
     }
 }
 
-/// Italian or English text, by the language setting (auto: the Mac's preferred language)
-func T(_ it: String, _ en: String) -> String {
-    switch Settings.language {
-    case "it": return it
-    case "en": return en
-    default: return (Locale.preferredLanguages.first ?? "en").hasPrefix("it") ? it : en
+/// The languages: every text is written in Italian and English in the code; the others look the English text up in
+/// trText (lang.swift, written by i18n/make.py from i18n/strings.txt). A text not found there stays in English.
+let langCodes = ["it", "en", "ro", "es", "es-MX", "pt", "pt-BR", "fr", "fr-CA"]
+let langNames = ["Italiano", "English", "Română", "Español (España)", "Español (México)", "Português (Portugal)",
+                 "Português (Brasil)", "Français (France)", "Français (Canada)"]
+
+/// "pt-BR", "es_419", "fr-CA", "ro" ... -> one of langCodes (nil: not one of ours)
+func langFromCode(_ c: String) -> String? {
+    let parts = c.replacingOccurrences(of: "_", with: "-").split(separator: "-").map(String.init)
+    guard let l = parts.first?.lowercased() else { return nil }
+    let region = parts.dropFirst().first(where: { $0.count == 2 || $0 == "419" })?.uppercased() ?? ""
+    switch l {
+    case "it", "en", "ro": return l
+    case "es": return region.isEmpty || region == "ES" ? "es" : "es-MX"
+    case "pt": return region == "BR" ? "pt-BR" : "pt"
+    case "fr": return region == "CA" ? "fr-CA" : "fr"
+    default: return nil
     }
+}
+
+var currentLang: String {
+    if Settings.language != "auto", langCodes.contains(Settings.language) { return Settings.language }
+    for p in Locale.preferredLanguages { if let l = langFromCode(p) { return l } }
+    return "en"
+}
+
+/// The text in the chosen language (auto: the Mac's preferred language)
+func T(_ it: String, _ en: String) -> String {
+    let l = currentLang
+    if l == "it" { return it }
+    if l == "en" { return en }
+    guard let row = trText[en], let col = ["ro", "es", "es-MX", "pt", "pt-BR", "fr", "fr-CA"].firstIndex(of: l) else { return en }
+    if let v = row[col] { return v }
+    if col == 2 || col == 4 || col == 6, let v = row[col - 1] { return v }
+    return en
 }
 
 // MARK: - Metal shaders (compiled at startup)
@@ -840,7 +868,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, SCStre
     func announceUpdate(_ version: String) {
         NSApp.activate(ignoringOtherApps: true)
         let a = NSAlert()
-        a.messageText = T("È uscito SecretBlox \(version)", "SecretBlox \(version) is out")
+        a.messageText = String(format: T("È uscito SecretBlox %@", "SecretBlox %@ is out"), version)
         a.informativeText = T("Scarico il nuovo zip? Poi apri l'app dentro lo zip e spostala in Applicazioni al posto della vecchia (chiudi prima SecretBlox dal menu).",
                               "Download the new zip? Then open the app inside it and move it to Applications in place of the old one (quit SecretBlox from its menu first).")
         a.addButton(withTitle: T("Scarica", "Download"))
@@ -877,7 +905,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, SCStre
         st.isEnabled = false
         menu.addItem(st)
         if let v = updVersion {
-            menu.addItem(item(T("Aggiorna a \(v)…", "Update to \(v)…"), #selector(downloadUpdate), bold: true))
+            menu.addItem(item(String(format: T("Aggiorna a %@…", "Update to %@…"), v), #selector(downloadUpdate), bold: true))
         }
         menu.addItem(.separator())
 
@@ -904,7 +932,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, SCStre
         menu.addItem(.separator())
         let langItem = item(T("Lingua", "Language"), nil)
         let langSub = NSMenu()
-        for (name, code) in [(T("Come il Mac", "Like the Mac"), "auto"), ("Italiano", "it"), ("English", "en")] {
+        for (name, code) in [(T("Come il Mac", "Like the Mac"), "auto")] + Array(zip(langNames, langCodes)) {
             let l = item(name, #selector(setLanguage(_:)))
             l.representedObject = code
             l.state = Settings.language == code ? .on : .off

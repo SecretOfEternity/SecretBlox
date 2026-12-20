@@ -4,7 +4,7 @@
 
 <h1 align="center">SecretBlox <sup>alpha</sup></h1>
 
-<p align="center"><b>Alpha (1.9.1):</b> it works, but it is still being tested and can show glitches. On Windows and Mac, on low-end PCs (games under about 50 FPS), the blur turns itself down, because it is drawn one picture late and would show a second, shifted copy of the scene.</p>
+<p align="center"><b>Alpha (1.10):</b> it works, but it is still being tested and can show glitches. On Windows and Mac, on low-end PCs (games under about 50 FPS), the blur turns itself down, because it is drawn one picture late and would show a second, shifted copy of the scene.</p>
 
 <p align="center">
   Real motion blur for Roblox and automatic optimization, for Windows, Mac and Linux.<br>
@@ -25,7 +25,8 @@
 - **Roblox optimization** (Windows and Linux): it looks at your PC and picks the right profile, from *Max quality* (sharper textures, no FPS cost) to *Max performance* for weak PCs. It only uses FastFlags allowed by Roblox, so there is no ban risk, and it always makes a copy before changing anything. "Restore originals" puts everything back.
 - **More optimization choices** (Windows and Linux, since 1.9): on top of the profile you can choose graphics detail, textures, anti-aliasing, grass, detail distance, simpler lighting, plain sky, graphics engine and, on Windows, Roblox's frame rate limit and the fast graphics card on laptops with two.
 - **Automatic updates** (since 1.9): SecretBlox tells you when a new version is out. On Windows one click installs it and keeps your settings; on Linux it is one entry in the menu; on Mac the menu opens the new download.
-- **English and Italian**: it follows your system's language, and you can change it in the settings.
+- **Launcher** (Windows, since 1.10): the last games you played, with their icons from Roblox. One click plays again, "Last server" takes you back to the server you were in, and the list of public servers (players, average ping, FPS) lets you pick one. It reads Roblox's own logs and Roblox's public web pages: it never logs in or touches your account.
+- **9 languages**: Italian, English, Romanian, Spanish (Spain and Mexico), Portuguese (Portugal and Brazil), French (France and Canada). It follows your system's language, and you can change it in the settings.
 
 | | Windows | Mac | Linux |
 |---|---|---|---|

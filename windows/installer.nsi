@@ -4,7 +4,7 @@ ManifestDPIAware true
 SetCompressor /SOLID lzma
 
 !define APPNAME "SecretBlox"
-!define VERSION "1.9.1 alpha"
+!define VERSION "1.10 alpha"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\SecretBlox"
 
 Name "${APPNAME}"
@@ -15,7 +15,7 @@ RequestExecutionLevel user
 BrandingText "SecretBlox ${VERSION}"
 SetFont "Comic Sans MS" 9
 
-VIProductVersion "1.9.1.0"
+VIProductVersion "1.10.0.0"
 VIAddVersionKey "ProductName" "SecretBlox"
 VIAddVersionKey "FileDescription" "SecretBlox Setup"
 VIAddVersionKey "FileVersion" "${VERSION}"
@@ -64,6 +64,12 @@ Var IsUpdate
 
 !insertmacro MUI_LANGUAGE "English"
 !insertmacro MUI_LANGUAGE "Italian"
+!insertmacro MUI_LANGUAGE "Romanian"
+!insertmacro MUI_LANGUAGE "Spanish"
+!insertmacro MUI_LANGUAGE "SpanishInternational"
+!insertmacro MUI_LANGUAGE "Portuguese"
+!insertmacro MUI_LANGUAGE "PortugueseBR"
+!insertmacro MUI_LANGUAGE "French"
 !insertmacro MUI_RESERVEFILE_LANGDLL
 
 LangString WelcomeTitle ${LANG_ENGLISH} "Welcome to SecretBlox"
@@ -84,10 +90,10 @@ LangString FinishTitle ${LANG_ENGLISH} "SecretBlox is installed"
 LangString FinishTitle ${LANG_ITALIAN} "SecretBlox è installato"
 LangString FinishText ${LANG_ENGLISH} "SecretBlox stays active next to the clock and turns on by itself when you play Roblox.$\r$\n$\r$\n\
 Ctrl+Alt+B turns the motion blur on and off.$\r$\n$\r$\n\
-Click the SecretBlox icon to open the settings."
+Click the SecretBlox icon to open the settings and your last games."
 LangString FinishText ${LANG_ITALIAN} "SecretBlox resta attivo vicino all'orologio e si attiva da solo quando giochi a Roblox.$\r$\n$\r$\n\
 Ctrl+Alt+B accende e spegne il motion blur.$\r$\n$\r$\n\
-Le impostazioni si aprono con un clic sull'icona di SecretBlox."
+Le impostazioni e i tuoi ultimi giochi si aprono con un clic sull'icona di SecretBlox."
 LangString RunText ${LANG_ENGLISH} "Start SecretBlox"
 LangString RunText ${LANG_ITALIAN} "Avvia SecretBlox"
 LangString SecMainName ${LANG_ENGLISH} "SecretBlox (required)"
@@ -98,6 +104,8 @@ LangString SecAutostartName ${LANG_ENGLISH} "Start SecretBlox with Windows"
 LangString SecAutostartName ${LANG_ITALIAN} "Avvia SecretBlox con Windows"
 LangString UninstallLink ${LANG_ENGLISH} "Uninstall SecretBlox"
 LangString UninstallLink ${LANG_ITALIAN} "Disinstalla SecretBlox"
+; the other languages (written by i18n/make.py from i18n/strings.txt)
+!include "lang.nsh"
 
 
 Function un.onInit
@@ -137,12 +145,30 @@ Section "$(SecMainName)" SecMain
   CreateShortcut "$SMPROGRAMS\SecretBlox\$(UninstallLink).lnk" "$INSTDIR\Uninstall SecretBlox.exe"
   WriteRegStr HKCU "Software\SecretBlox" "InstallDir" "$INSTDIR"
   ; the program speaks the language chosen here (it can be changed in its settings; an update keeps it)
+  ; (1 Italian, 2 English, 3 Romanian, 4 Spanish, 5 Spanish of Mexico / Latin America, 6 Portuguese, 7 Portuguese of
+  ; Brazil, 8 French, 9 French of Canada)
   ${If} $IsUpdate != 1
+    StrCpy $R0 "2"
     ${If} $LANGUAGE == ${LANG_ITALIAN}
-      WriteINIStr "$INSTDIR\SecretBlox.ini" "blur" "language" "1"
-    ${Else}
-      WriteINIStr "$INSTDIR\SecretBlox.ini" "blur" "language" "2"
+      StrCpy $R0 "1"
+    ${ElseIf} $LANGUAGE == ${LANG_ROMANIAN}
+      StrCpy $R0 "3"
+    ${ElseIf} $LANGUAGE == ${LANG_SPANISH}
+      StrCpy $R0 "4"
+    ${ElseIf} $LANGUAGE == ${LANG_SPANISHINTERNATIONAL}
+      StrCpy $R0 "5"
+    ${ElseIf} $LANGUAGE == ${LANG_PORTUGUESE}
+      StrCpy $R0 "6"
+    ${ElseIf} $LANGUAGE == ${LANG_PORTUGUESEBR}
+      StrCpy $R0 "7"
+    ${ElseIf} $LANGUAGE == ${LANG_FRENCH}
+      StrCpy $R0 "8"
+      System::Call 'kernel32::GetUserDefaultUILanguage() i .r1'
+      ${If} $1 == 3084   ; fr-CA
+        StrCpy $R0 "9"
+      ${EndIf}
     ${EndIf}
+    WriteINIStr "$INSTDIR\SecretBlox.ini" "blur" "language" "$R0"
   ${EndIf}
   ; Settings > Apps > Installed apps
   WriteRegStr HKCU "${UNINSTKEY}" "DisplayName" "SecretBlox"
@@ -194,10 +220,22 @@ Function .onInit
       !insertmacro UnselectSection ${SecDesktop}
     ${EndIf}
     ReadINIStr $R2 "$INSTDIR\SecretBlox.ini" "blur" "language"
+    StrCpy $LANGUAGE ${LANG_ENGLISH}
     ${If} $R2 == "1"
       StrCpy $LANGUAGE ${LANG_ITALIAN}
-    ${Else}
-      StrCpy $LANGUAGE ${LANG_ENGLISH}
+    ${ElseIf} $R2 == "3"
+      StrCpy $LANGUAGE ${LANG_ROMANIAN}
+    ${ElseIf} $R2 == "4"
+      StrCpy $LANGUAGE ${LANG_SPANISH}
+    ${ElseIf} $R2 == "5"
+      StrCpy $LANGUAGE ${LANG_SPANISHINTERNATIONAL}
+    ${ElseIf} $R2 == "6"
+      StrCpy $LANGUAGE ${LANG_PORTUGUESE}
+    ${ElseIf} $R2 == "7"
+      StrCpy $LANGUAGE ${LANG_PORTUGUESEBR}
+    ${ElseIf} $R2 == "8"
+    ${OrIf} $R2 == "9"
+      StrCpy $LANGUAGE ${LANG_FRENCH}
     ${EndIf}
     Return
   ${EndIf}
@@ -216,6 +254,9 @@ Section "Uninstall"
   Delete "$INSTDIR\icon.ico"
   Delete "$INSTDIR\SecretBlox.ini"
   Delete "$INSTDIR\SecretBlox.log"
+  Delete "$INSTDIR\recent.txt"
+  Delete "$INSTDIR\icone\*.png"
+  RMDir "$INSTDIR\icone"
   Delete "$INSTDIR\Uninstall SecretBlox.exe"
   Delete "$INSTDIR\Disinstalla SecretBlox.exe"
   RMDir "$INSTDIR"

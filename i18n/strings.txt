@@ -1,0 +1,1207 @@
+# SecretBlox translations. Every block: the English text exactly as in the code (en), then Romanian (ro), Spanish of
+# Spain (es), Portuguese of Portugal (pt), French (fr), and where they differ: Spanish of Mexico (mx), Portuguese of
+# Brazil (br), French of Canada (ca). "nsis:" blocks are the installer's texts. A text that starts or ends with a
+# space is written between | |. After a change: python3 i18n/make.py
+
+en: monitor not found
+ro: monitorul nu a fost găsit
+es: no se encuentra el monitor
+pt: monitor não encontrado
+fr: écran introuvable
+
+en: screen capture does not start (error 0x%08lX)
+ro: captura ecranului nu pornește (eroare 0x%08lX)
+es: la captura de pantalla no arranca (error 0x%08lX)
+pt: a captura do ecrã não arranca (erro 0x%08lX)
+br: a captura de tela não inicia (erro 0x%08lX)
+fr: la capture d'écran ne démarre pas (erreur 0x%08lX)
+
+en: graphics set-up error
+ro: eroare la pregătirea plăcii video
+es: error al preparar la tarjeta gráfica
+mx: error al preparar la tarjeta de video
+pt: erro ao preparar a placa gráfica
+br: erro ao preparar a placa de vídeo
+fr: erreur de préparation de la carte graphique
+
+en: rotated (portrait) monitor: not supported
+ro: monitor rotit (vertical): nu este suportat
+es: monitor girado (vertical): no compatible
+pt: monitor rodado (vertical): não suportado
+br: monitor girado (vertical): não suportado
+fr: écran pivoté (portrait) : non pris en charge
+
+en: d3dcompiler_47.dll missing (update Windows)
+ro: lipsește d3dcompiler_47.dll (actualizează Windows)
+es: falta d3dcompiler_47.dll (actualiza Windows)
+pt: falta o d3dcompiler_47.dll (atualiza o Windows)
+br: falta o d3dcompiler_47.dll (atualize o Windows)
+fr: d3dcompiler_47.dll manquant (mets Windows à jour)
+
+en: shaders do not compile (see the log)
+ro: shaderele nu se compilează (vezi jurnalul)
+es: los shaders no compilan (mira el registro)
+pt: os shaders não compilam (vê o registo)
+br: os shaders não compilam (veja o log)
+fr: les shaders ne compilent pas (voir le journal)
+
+en: Roblox is left alone.
+ro: Roblox nu este modificat.
+es: Roblox no se modifica.
+pt: O Roblox não é modificado.
+fr: Roblox n'est pas modifié.
+
+en: Graphics quality and FPS limit will be written as soon as you close Roblox.
+ro: Calitatea grafică și limita de FPS vor fi scrise imediat ce închizi Roblox.
+es: La calidad gráfica y el límite de FPS se escribirán en cuanto cierres Roblox.
+pt: A qualidade gráfica e o limite de FPS serão escritos assim que fechares o Roblox.
+br: A qualidade gráfica e o limite de FPS serão gravados assim que você fechar o Roblox.
+fr: La qualité graphique et la limite de FPS seront écrites dès que tu fermeras Roblox.
+
+en: Applied.
+ro: Aplicat.
+es: Aplicado.
+pt: Aplicado.
+fr: Appliqué.
+
+en: Found: %s\nProfile in use: %s. %s
+ro: Găsite: %s\nProfil folosit: %s. %s
+es: Encontrados: %s\nPerfil en uso: %s. %s
+pt: Encontrados: %s\nPerfil em uso: %s. %s
+fr: Trouvés : %s\nProfil utilisé : %s. %s
+
+en: no Roblox installed
+ro: niciun Roblox instalat
+es: ningún Roblox instalado
+pt: nenhum Roblox instalado
+fr: aucun Roblox installé
+
+en: Status: active on %s, reduced: the game runs under 50 FPS
+ro: Stare: activ pe %s, redus: jocul merge sub 50 FPS
+es: Estado: activo en %s, reducido: el juego va por debajo de 50 FPS
+pt: Estado: ativo em %s, reduzido: o jogo está abaixo de 50 FPS
+br: Status: ativo em %s, reduzido: o jogo está abaixo de 50 FPS
+fr: État : actif sur %s, réduit : le jeu tourne sous les 50 FPS
+
+en: Status: active on %s, reduced: the graphics card cannot keep up
+ro: Stare: activ pe %s, redus: placa video nu ține pasul
+es: Estado: activo en %s, reducido: la tarjeta gráfica no da abasto
+mx: Estado: activo en %s, reducido: la tarjeta de video no da abasto
+pt: Estado: ativo em %s, reduzido: a placa gráfica não acompanha
+br: Status: ativo em %s, reduzido: a placa de vídeo não dá conta
+fr: État : actif sur %s, réduit : la carte graphique ne suit pas
+
+en: Status: active on %s
+ro: Stare: activ pe %s
+es: Estado: activo en %s
+pt: Estado: ativo em %s
+br: Status: ativo em %s
+fr: État : actif sur %s
+
+en: Status: off (Ctrl+Alt+B turns it back on)
+ro: Stare: oprit (Ctrl+Alt+B îl pornește din nou)
+es: Estado: apagado (Ctrl+Alt+B lo vuelve a encender)
+pt: Estado: desligado (Ctrl+Alt+B volta a ligá-lo)
+br: Status: desligado (Ctrl+Alt+B liga de novo)
+fr: État : désactivé (Ctrl+Alt+B le réactive)
+
+en: Status: not available, needs Windows 10 version 2004 or newer
+ro: Stare: indisponibil, necesită Windows 10 versiunea 2004 sau mai nou
+es: Estado: no disponible, necesita Windows 10 versión 2004 o posterior
+pt: Estado: indisponível, precisa do Windows 10 versão 2004 ou mais recente
+br: Status: indisponível, precisa do Windows 10 versão 2004 ou mais recente
+fr: État : indisponible, il faut Windows 10 version 2004 ou plus récent
+
+en: Status: does not start: %s. Send the log to whoever gave you SecretBlox.
+ro: Stare: nu pornește: %s. Trimite jurnalul celui care ți-a dat SecretBlox.
+es: Estado: no arranca: %s. Envía el registro a quien te pasó SecretBlox.
+pt: Estado: não arranca: %s. Envia o registo a quem te deu o SecretBlox.
+br: Status: não inicia: %s. Envie o log para quem te passou o SecretBlox.
+fr: État : ne démarre pas : %s. Envoie le journal à la personne qui t'a donné SecretBlox.
+
+en: Status: waiting for Roblox (turns on when Roblox is in front)
+ro: Stare: aștept Roblox (pornește când Roblox e în prim-plan)
+es: Estado: esperando a Roblox (se activa cuando Roblox está delante)
+mx: Estado: esperando a Roblox (se activa cuando Roblox está en primer plano)
+pt: Estado: à espera do Roblox (liga-se quando o Roblox está à frente)
+br: Status: esperando o Roblox (liga quando o Roblox está em primeiro plano)
+fr: État : en attente de Roblox (s'active quand Roblox est au premier plan)
+
+en: Game %lld
+ro: Joc %lld
+es: Juego %lld
+pt: Jogo %lld
+fr: Jeu %lld
+
+en: just now
+ro: chiar acum
+es: ahora mismo
+pt: agora mesmo
+fr: à l'instant
+
+en: %d minutes ago
+ro: acum %d min
+es: hace %d minutos
+pt: há %d minutos
+fr: il y a %d minutes
+
+en: an hour ago
+ro: acum o oră
+es: hace una hora
+pt: há uma hora
+fr: il y a une heure
+
+en: %d hours ago
+ro: acum %d ore
+es: hace %d horas
+pt: há %d horas
+fr: il y a %d heures
+
+en: yesterday
+ro: ieri
+es: ayer
+pt: ontem
+fr: hier
+
+en: %d days ago
+ro: acum %d zile
+es: hace %d días
+pt: há %d dias
+fr: il y a %d jours
+
+en: |Last played: |
+ro: |Ultima dată: |
+es: |Última partida: |
+pt: |Último jogo: |
+br: |Última partida: |
+fr: |Dernière partie : |
+
+en: Servers
+ro: Servere
+es: Servidores
+pt: Servidores
+fr: Serveurs
+
+en: Looking for servers...
+ro: Caut serverele...
+es: Buscando servidores...
+pt: A procurar servidores...
+br: Procurando servidores...
+fr: Recherche des serveurs...
+
+en: %d servers with free places
+ro: Servere cu locuri libere: %d
+es: %d servidores libres
+pt: %d servidores com vagas
+fr: %d serveurs avec des places
+
+en: No free server right now
+ro: Niciun server liber acum
+es: Ningún servidor libre ahora
+pt: Nenhum servidor livre agora
+fr: Aucun serveur libre pour l'instant
+
+en: Servers not available
+ro: Servere indisponibile
+es: Servidores no disponibles
+pt: Servidores indisponíveis
+fr: Serveurs indisponibles
+
+en: Roblox asks to wait: try again soon.
+ro: Roblox cere să aștepți: reîncearcă în curând.
+es: Roblox pide esperar: vuelve a intentarlo pronto.
+pt: O Roblox pede para esperar: tenta de novo daqui a pouco.
+br: O Roblox pede para esperar: tente de novo daqui a pouco.
+fr: Roblox demande d'attendre : réessaie bientôt.
+
+en: Roblox does not answer (internet?).
+ro: Roblox nu răspunde (internet?).
+es: Roblox no responde (¿internet?).
+pt: O Roblox não responde (internet?).
+fr: Roblox ne répond pas (Internet ?).
+
+en: Opening Roblox...
+ro: Deschid Roblox...
+es: Abriendo Roblox...
+pt: A abrir o Roblox...
+br: Abrindo o Roblox...
+fr: Ouverture de Roblox...
+
+en: Roblox not found (no roblox:// link).
+ro: Nu găsesc Roblox (lipsește roblox://).
+es: No encuentro Roblox (falta roblox://).
+pt: Não encontro o Roblox (falta roblox://).
+fr: Roblox introuvable (roblox:// manquant).
+
+en: Pick a server in the list first.
+ro: Alege mai întâi un server din listă.
+es: Elige primero un servidor de la lista.
+pt: Escolhe primeiro um servidor da lista.
+br: Escolha primeiro um servidor da lista.
+fr: Choisis d'abord un serveur dans la liste.
+
+en: New version: SecretBlox %s!
+ro: Versiune nouă: SecretBlox %s!
+es: ¡Nueva versión: SecretBlox %s!
+pt: Nova versão: SecretBlox %s!
+fr: Nouvelle version : SecretBlox %s !
+
+en: Update
+ro: Actualizează
+es: Actualizar
+pt: Atualizar
+fr: Mettre à jour
+
+en: Downloading SecretBlox %s...
+ro: Descarc SecretBlox %s...
+es: Descargando SecretBlox %s...
+pt: A transferir o SecretBlox %s...
+br: Baixando o SecretBlox %s...
+fr: Téléchargement de SecretBlox %s...
+
+en: The update did not work (internet?)
+ro: Actualizarea nu a reușit (internet?)
+es: La actualización no ha funcionado (¿internet?)
+mx: La actualización no funcionó (¿internet?)
+pt: A atualização falhou (internet?)
+fr: La mise à jour a échoué (Internet ?)
+
+en: Try again
+ro: Reîncearcă
+es: Reintentar
+pt: Tentar de novo
+fr: Réessayer
+
+en: SecretBlox %s  ·  stays active next to the clock
+ro: SecretBlox %s  ·  rămâne activ lângă ceas
+es: SecretBlox %s  ·  sigue activo junto al reloj
+pt: SecretBlox %s  ·  fica ativo junto ao relógio
+br: SecretBlox %s  ·  fica ativo ao lado do relógio
+fr: SecretBlox %s  ·  reste actif près de l'horloge
+
+en: All set to automatic: click Apply.
+ro: Totul pe automat: apasă Aplică.
+es: Todo en automático: haz clic en Aplicar.
+pt: Tudo em automático: clica em Aplicar.
+br: Tudo no automático: clique em Aplicar.
+fr: Tout est en automatique : clique sur Appliquer.
+
+en: Play  (the last games you played)
+ro: Joacă  (ultimele jocuri jucate)
+es: Jugar  (los últimos juegos a los que jugaste)
+pt: Jogar  (os últimos jogos que jogaste)
+br: Jogar  (os últimos jogos que você jogou)
+fr: Jouer  (tes derniers jeux)
+
+en: The last games you played on Roblox will show up here (also with Froststrap and Bloxstrap). Join a game, then come back: you can play it again with one click and pick the server.
+ro: Aici vor apărea ultimele jocuri jucate pe Roblox (și cu Froststrap și Bloxstrap). Intră într-un joc și revino aici: îl vei putea relua cu un clic și vei putea alege serverul.
+es: Aquí aparecerán los últimos juegos a los que jugaste en Roblox (también con Froststrap y Bloxstrap). Entra en un juego y vuelve aquí: podrás volver a jugar con un clic y elegir el servidor.
+mx: Aquí aparecerán los últimos juegos a los que jugaste en Roblox (también con Froststrap y Bloxstrap). Entra a un juego y regresa aquí: podrás volver a jugar con un clic y elegir el servidor.
+pt: Aqui vão aparecer os últimos jogos que jogaste no Roblox (também com Froststrap e Bloxstrap). Entra num jogo e volta aqui: vais poder jogar de novo com um clique e escolher o servidor.
+br: Aqui vão aparecer os últimos jogos que você jogou no Roblox (também com Froststrap e Bloxstrap). Entre em um jogo e volte aqui: você vai poder jogar de novo com um clique e escolher o servidor.
+fr: Tes derniers jeux Roblox apparaîtront ici (aussi avec Froststrap et Bloxstrap). Lance un jeu puis reviens ici : tu pourras y rejouer en un clic et choisir le serveur.
+
+en: Play
+ro: Joacă
+es: Jugar
+pt: Jogar
+fr: Jouer
+
+en: Last server
+ro: Ultimul server
+es: Último servidor
+pt: Último servidor
+fr: Dernier serveur
+
+en: Lowest ping
+ro: Ping minim
+es: Menor ping
+pt: Menor ping
+fr: Ping le plus bas
+
+en: Most players
+ro: Cei mai mulți jucători
+es: Más jugadores
+pt: Mais jogadores
+fr: Plus de joueurs
+
+en: Fewest players
+ro: Cei mai puțini jucători
+es: Menos jugadores
+pt: Menos jogadores
+fr: Moins de joueurs
+
+en: Players
+ro: Jucători
+es: Jugadores
+pt: Jogadores
+fr: Joueurs
+
+en: Average ping
+ro: Ping mediu
+es: Ping medio
+pt: Ping médio
+fr: Ping moyen
+
+en: Join server
+ro: Intră pe server
+es: Entrar al servidor
+pt: Entrar no servidor
+fr: Rejoindre
+
+en: Refresh list
+ro: Reîmprospătează
+es: Actualizar lista
+pt: Atualizar lista
+fr: Actualiser
+
+en: Motion blur in Roblox   (Ctrl+Alt+B)
+ro: Motion blur în Roblox   (Ctrl+Alt+B)
+es: Motion blur en Roblox   (Ctrl+Alt+B)
+pt: Motion blur no Roblox   (Ctrl+Alt+B)
+fr: Motion blur dans Roblox   (Ctrl+Alt+B)
+
+en: Trail length
+ro: Lungime dâră
+es: Largo estela
+pt: Rasto
+br: Rastro
+fr: Traînée
+
+en: Open the log
+ro: Deschide jurnalul
+es: Abrir el registro
+pt: Abrir o registo
+br: Abrir o log
+fr: Ouvrir le journal
+
+en: General
+ro: General
+es: General
+pt: Geral
+fr: Général
+
+en: Start SecretBlox with Windows
+ro: Pornește SecretBlox cu Windows
+es: Iniciar SecretBlox con Windows
+pt: Iniciar o SecretBlox com o Windows
+fr: Lancer SecretBlox avec Windows
+
+en: Language
+ro: Limbă
+es: Idioma
+pt: Idioma
+fr: Langue
+
+en: Like Windows
+ro: Ca Windows
+es: Como Windows
+pt: Como o Windows
+fr: Comme Windows
+
+en: Updates
+ro: Actualizări
+es: Actualizaciones
+pt: Atualizações
+fr: Mises à jour
+
+en: Tell me when a new version comes out
+ro: Anunță-mă când apare o versiune nouă
+es: Avísame cuando salga una versión nueva
+pt: Avisa-me quando sair uma versão nova
+br: Me avise quando sair uma versão nova
+fr: Préviens-moi quand une nouvelle version sort
+
+en: Close
+ro: Închide
+es: Cerrar
+pt: Fechar
+fr: Fermer
+
+en: Roblox optimization  (also with Froststrap, Bloxstrap, Fishstrap)
+ro: Optimizare Roblox  (și cu Froststrap, Bloxstrap, Fishstrap)
+es: Optimización de Roblox  (también con Froststrap, Bloxstrap, Fishstrap)
+pt: Otimização do Roblox  (também com Froststrap, Bloxstrap, Fishstrap)
+fr: Optimisation de Roblox  (aussi avec Froststrap, Bloxstrap, Fishstrap)
+
+en: Your PC: %s, %.0f GB video memory, %.0f GB RAM.\nRecommended profile: %s.
+ro: PC-ul tău: %s, %.0f GB memorie video, %.0f GB RAM.\nProfil recomandat: %s.
+es: Tu PC: %s, %.0f GB de memoria de vídeo, %.0f GB de RAM.\nPerfil recomendado: %s.
+mx: Tu PC: %s, %.0f GB de memoria de video, %.0f GB de RAM.\nPerfil recomendado: %s.
+pt: O teu PC: %s, %.0f GB de memória de vídeo, %.0f GB de RAM.\nPerfil recomendado: %s.
+br: Seu PC: %s, %.0f GB de memória de vídeo, %.0f GB de RAM.\nPerfil recomendado: %s.
+fr: Ton PC : %s, %.0f Go de mémoire vidéo, %.0f Go de RAM.\nProfil conseillé : %s.
+
+en: Profile
+ro: Profil
+es: Perfil
+pt: Perfil
+fr: Profil
+
+en: Automatic (%s)
+ro: Automat (%s)
+es: Automático (%s)
+pt: Automático (%s)
+fr: Automatique (%s)
+
+en: On top of the profile you can choose (Automatic = the profile decides):
+ro: Peste profil poți alege tu (Automat = decide profilul):
+es: Además del perfil puedes elegir tú (Automático = decide el perfil):
+pt: Além do perfil podes escolher tu (Automático = decide o perfil):
+br: Além do perfil você pode escolher (Automático = o perfil decide):
+fr: En plus du profil, tu peux choisir (Automatique = le profil décide) :
+
+en: Simpler lighting (+FPS)
+ro: Lumini mai simple (+FPS)
+es: Luz más simple (+FPS)
+pt: Luz mais simples (+FPS)
+fr: Lumière simplifiée (+FPS)
+
+en: Plain grey sky (+FPS)
+ro: Cer gri simplu (+FPS)
+es: Cielo gris simple (+FPS)
+pt: Céu cinzento simples (+FPS)
+br: Céu cinza simples (+FPS)
+fr: Ciel gris uni (+FPS)
+
+en: Sharp interface (no DPI scaling)
+ro: Interfață clară (fără scalare DPI)
+es: Interfaz nítida (sin escala DPI)
+pt: Interface nítida (sem escala DPI)
+fr: Interface nette (sans mise à l'échelle)
+
+en: Strongest graphics card (laptops)
+ro: Placa video cea mai puternică (laptop)
+es: Tarjeta gráfica potente (portátiles)
+mx: Tarjeta de video potente (laptops)
+pt: Placa gráfica mais potente (portáteis)
+br: Placa de vídeo mais potente (notebooks)
+fr: Carte graphique puissante (portables)
+
+en: Only FastFlags allowed by Roblox: no ban risk, and your own FastFlags stay as they are. Choices take effect the next time you open Roblox.
+ro: Doar FastFlag-uri permise de Roblox: fără risc de ban, iar FastFlag-urile tale rămân cum sunt. Alegerile se aplică data viitoare când deschizi Roblox.
+es: Solo FastFlags permitidas por Roblox: sin riesgo de ban, y tus FastFlags se quedan como están. Los cambios valen desde la próxima vez que abras Roblox.
+pt: Só FastFlags permitidas pelo Roblox: sem risco de ban, e as tuas FastFlags ficam como estão. As escolhas valem a partir da próxima vez que abrires o Roblox.
+br: Só FastFlags permitidas pelo Roblox: sem risco de ban, e as suas FastFlags ficam como estão. As escolhas valem a partir da próxima vez que você abrir o Roblox.
+fr: Uniquement des FastFlags autorisées par Roblox : aucun risque de ban, et tes FastFlags restent telles quelles. Les choix s'appliquent au prochain lancement de Roblox.
+
+en: Apply
+ro: Aplică
+es: Aplicar
+pt: Aplicar
+fr: Appliquer
+
+en: All automatic
+ro: Totul automat
+es: Todo automático
+pt: Tudo automático
+fr: Tout automatique
+
+en: Restore originals
+ro: Restaurează originalele
+es: Restaurar originales
+pt: Repor originais
+br: Restaurar originais
+fr: Restaurer l'original
+
+en: on
+ro: pornit
+es: activado
+pt: ligado
+fr: activé
+
+en: off
+ro: oprit
+es: desactivado
+pt: desligado
+fr: désactivé
+
+en: SecretBlox %s is out
+ro: A apărut SecretBlox %s
+es: Ya salió SecretBlox %s
+pt: Saiu o SecretBlox %s
+fr: SecretBlox %s est sorti
+
+en: Click here, then \"Update\": it installs by itself.
+ro: Fă clic aici, apoi pe \"Actualizează\": se instalează singur.
+es: Haz clic aquí y luego en \"Actualizar\": se instala solo.
+pt: Clica aqui e depois em \"Atualizar\": instala-se sozinho.
+br: Clique aqui e depois em \"Atualizar\": ele se instala sozinho.
+fr: Clique ici, puis sur « Mettre à jour » : il s'installe tout seul.
+
+en: Open SecretBlox
+ro: Deschide SecretBlox
+es: Abrir SecretBlox
+pt: Abrir o SecretBlox
+fr: Ouvrir SecretBlox
+
+en: Motion blur on\tCtrl+Alt+B
+ro: Motion blur pornit\tCtrl+Alt+B
+es: Motion blur activado\tCtrl+Alt+B
+pt: Motion blur ligado\tCtrl+Alt+B
+fr: Motion blur activé\tCtrl+Alt+B
+
+en: Quit
+ro: Ieșire
+es: Salir
+pt: Sair
+fr: Quitter
+
+en: The original FastFlags have been restored. Roblox's graphics quality and FPS limit cannot be restored while Roblox is open: close it and set them again from Roblox's menu.
+ro: FastFlag-urile originale au fost restaurate. Calitatea grafică și limita de FPS ale Roblox nu pot fi restaurate cât timp Roblox e deschis: închide-l și setează-le din nou din meniul Roblox.
+es: Se han restaurado las FastFlags originales. La calidad gráfica y el límite de FPS de Roblox no se pueden restaurar con Roblox abierto: ciérralo y vuelve a ajustarlos desde el menú de Roblox.
+mx: Se restauraron las FastFlags originales. La calidad gráfica y el límite de FPS de Roblox no se pueden restaurar con Roblox abierto: ciérralo y vuelve a ajustarlos desde el menú de Roblox.
+pt: As FastFlags originais foram repostas. A qualidade gráfica e o limite de FPS do Roblox não podem ser repostos com o Roblox aberto: fecha-o e volta a defini-los no menu do Roblox.
+br: As FastFlags originais foram restauradas. A qualidade gráfica e o limite de FPS do Roblox não podem ser restaurados com o Roblox aberto: feche-o e ajuste de novo no menu do Roblox.
+fr: Les FastFlags d'origine ont été restaurées. La qualité graphique et la limite de FPS de Roblox ne peuvent pas être restaurées tant que Roblox est ouvert : ferme-le et règle-les de nouveau dans le menu de Roblox.
+
+en: Graphics detail
+ro: Detalii grafice
+es: Detalle gráfico
+pt: Detalhe gráfico
+fr: Détails
+
+en: Automatic
+ro: Automat
+es: Automático
+pt: Automático
+fr: Automatique
+
+en: Low (+FPS)
+ro: Scăzut (+FPS)
+es: Bajo (+FPS)
+pt: Baixo (+FPS)
+fr: Bas (+FPS)
+
+en: Medium
+ro: Mediu
+es: Medio
+pt: Médio
+fr: Moyen
+
+en: High
+ro: Ridicat
+es: Alto
+pt: Alto
+fr: Élevé
+
+en: Highest
+ro: Maxim
+es: Máximo
+pt: Máximo
+fr: Maximum
+
+en: Textures
+ro: Texturi
+es: Texturas
+pt: Texturas
+fr: Textures
+
+en: Low
+ro: Scăzute
+es: Bajas
+pt: Baixas
+fr: Basses
+
+en: Grass
+ro: Iarbă
+es: Hierba
+mx: Pasto
+pt: Relva
+br: Grama
+fr: Herbe
+
+en: As in the game
+ro: Ca în joc
+es: Como en el juego
+pt: Como no jogo
+fr: Comme le jeu
+
+en: Still
+ro: Nemișcată
+es: Quieta
+mx: Quieto
+pt: Parada
+fr: Immobile
+
+en: No grass (+FPS)
+ro: Fără iarbă (+FPS)
+es: Sin hierba (+FPS)
+mx: Sin pasto (+FPS)
+pt: Sem relva (+FPS)
+br: Sem grama (+FPS)
+fr: Sans herbe (+FPS)
+
+en: Off (+FPS)
+ro: Oprit (+FPS)
+es: Apagado (+FPS)
+pt: Desligado (+FPS)
+fr: Désactivé (+FPS)
+
+en: Detail distance
+ro: Distanță detalii
+es: Distancia detalle
+pt: Distância detalhe
+fr: Distance détails
+
+en: Near (+FPS)
+ro: Aproape (+FPS)
+es: Cerca (+FPS)
+pt: Perto (+FPS)
+fr: Proche (+FPS)
+
+en: Far (+detail)
+ro: Departe (+detalii)
+es: Lejos (+detalle)
+pt: Longe (+detalhe)
+fr: Loin (+détails)
+
+en: FPS limit
+ro: Limită FPS
+es: Límite de FPS
+pt: Limite de FPS
+fr: Limite de FPS
+
+en: Automatic (240)
+ro: Automat (240)
+es: Automático (240)
+pt: Automático (240)
+fr: Automatique (240)
+
+en: Graphics engine
+ro: Motor grafic
+es: Motor gráfico
+pt: Motor gráfico
+fr: Moteur graphique
+
+en: Max quality
+ro: Calitate maximă
+es: Calidad máxima
+pt: Qualidade máxima
+fr: Qualité maximale
+
+en: Balanced
+ro: Echilibrat
+es: Equilibrado
+pt: Equilibrado
+fr: Équilibré
+
+en: Max performance
+ro: Performanță maximă
+es: Rendimiento máximo
+pt: Desempenho máximo
+fr: Performances max
+
+en: Leave Roblox alone
+ro: Nu modifica Roblox
+es: No modificar Roblox
+pt: Não modificar o Roblox
+fr: Ne pas modifier Roblox
+
+en: Sober is using OpenGL: SecretBlox's motion blur works with Vulkan. Remove \"use_opengl\": true from Sober's config, or use: secretblox --mode overlay
+ro: Sober folosește OpenGL: motion blur-ul SecretBlox merge cu Vulkan. Scoate \"use_opengl\": true din configurația Sober sau folosește: secretblox --mode overlay
+es: Sober usa OpenGL: el motion blur de SecretBlox funciona con Vulkan. Quita \"use_opengl\": true de la configuración de Sober, o usa: secretblox --mode overlay
+pt: O Sober está a usar OpenGL: o motion blur do SecretBlox funciona com Vulkan. Tira \"use_opengl\": true da configuração do Sober, ou usa: secretblox --mode overlay
+br: O Sober está usando OpenGL: o motion blur do SecretBlox funciona com Vulkan. Tire \"use_opengl\": true da configuração do Sober, ou use: secretblox --mode overlay
+fr: Sober utilise OpenGL : le motion blur de SecretBlox fonctionne avec Vulkan. Retire \"use_opengl\": true de la configuration de Sober, ou utilise : secretblox --mode overlay
+
+en: The motion blur did not start in Sober. Close and reopen Sober; if it still fails, see ~/.var/app/org.vinegarhq.Sober/data/secretblox/layer.log
+ro: Motion blur-ul nu a pornit în Sober. Închide și redeschide Sober; dacă tot nu merge, vezi ~/.var/app/org.vinegarhq.Sober/data/secretblox/layer.log
+es: El motion blur no ha arrancado en Sober. Cierra y vuelve a abrir Sober; si sigue fallando, mira ~/.var/app/org.vinegarhq.Sober/data/secretblox/layer.log
+mx: El motion blur no arrancó en Sober. Cierra y vuelve a abrir Sober; si sigue fallando, revisa ~/.var/app/org.vinegarhq.Sober/data/secretblox/layer.log
+pt: O motion blur não arrancou no Sober. Fecha e volta a abrir o Sober; se continuar a falhar, vê ~/.var/app/org.vinegarhq.Sober/data/secretblox/layer.log
+br: O motion blur não iniciou no Sober. Feche e abra o Sober de novo; se continuar falhando, veja ~/.var/app/org.vinegarhq.Sober/data/secretblox/layer.log
+fr: Le motion blur n'a pas démarré dans Sober. Ferme et rouvre Sober ; si ça ne marche toujours pas, regarde ~/.var/app/org.vinegarhq.Sober/data/secretblox/layer.log
+
+en: working inside Sober (
+ro: activ în Sober (
+es: activo dentro de Sober (
+pt: ativo dentro do Sober (
+fr: actif dans Sober (
+
+en: Sober uses an unsupported picture format
+ro: Sober folosește un format de imagine nesuportat
+es: Sober usa un formato de imagen no compatible
+pt: O Sober usa um formato de imagem não suportado
+fr: Sober utilise un format d'image non pris en charge
+
+en: error (see layer.log)
+ro: eroare (vezi layer.log)
+es: error (mira layer.log)
+pt: erro (vê o layer.log)
+br: erro (veja o layer.log)
+fr: erreur (voir layer.log)
+
+en: Sober is open but the layer does not answer (reopen Sober)
+ro: Sober e deschis, dar stratul nu răspunde (redeschide Sober)
+es: Sober está abierto pero la capa no responde (vuelve a abrir Sober)
+pt: O Sober está aberto mas a camada não responde (volta a abrir o Sober)
+br: O Sober está aberto mas a camada não responde (abra o Sober de novo)
+fr: Sober est ouvert mais la couche ne répond pas (rouvre Sober)
+
+en: waiting for Sober
+ro: aștept Sober
+es: esperando a Sober
+pt: à espera do Sober
+br: esperando o Sober
+fr: en attente de Sober
+
+en: |active window: |
+ro: |fereastra activă: |
+es: |ventana activa: |
+pt: |janela ativa: |
+fr: |fenêtre active : |
+
+en:  (game)
+ro:  (joc)
+es:  (juego)
+pt:  (jogo)
+fr:  (jeu)
+
+en: |, capture: |
+ro: |, captură: |
+es: |, captura: |
+pt: |, captura: |
+fr: |, capture : |
+
+en: running
+ro: activă
+es: activa
+pt: ativa
+fr: active
+
+en: waiting for permission
+ro: aștept permisiunea
+es: esperando permiso
+pt: à espera da permissão
+br: esperando permissão
+fr: en attente d'autorisation
+
+en: refused
+ro: refuzată
+es: rechazada
+pt: recusada
+fr: refusée
+
+en: not started yet
+ro: încă nepornită
+es: aún sin iniciar
+pt: ainda não iniciada
+fr: pas encore démarrée
+
+en: SecretBlox %s (%s mode)\nmotion blur: %s, trail %d%%\n%s\nprofile: %s (recommended: %s, graphics: %s)
+ro: SecretBlox %s (modul %s)\nmotion blur: %s, dâră %d%%\n%s\nprofil: %s (recomandat: %s, placă video: %s)
+es: SecretBlox %s (modo %s)\nmotion blur: %s, estela %d%%\n%s\nperfil: %s (recomendado: %s, tarjeta gráfica: %s)
+mx: SecretBlox %s (modo %s)\nmotion blur: %s, estela %d%%\n%s\nperfil: %s (recomendado: %s, tarjeta de video: %s)
+pt: SecretBlox %s (modo %s)\nmotion blur: %s, rasto %d%%\n%s\nperfil: %s (recomendado: %s, placa gráfica: %s)
+br: SecretBlox %s (modo %s)\nmotion blur: %s, rastro %d%%\n%s\nperfil: %s (recomendado: %s, placa de vídeo: %s)
+fr: SecretBlox %s (mode %s)\nmotion blur : %s, traînée %d%%\n%s\nprofil : %s (conseillé : %s, carte graphique : %s)
+
+en: |\nnew version: |
+ro: |\nversiune nouă: |
+es: |\nversión nueva: |
+pt: |\nversão nova: |
+fr: |\nnouvelle version : |
+
+en:  (secretblox --update)
+ro:  (secretblox --update)
+es:  (secretblox --update)
+pt:  (secretblox --update)
+fr:  (secretblox --update)
+
+en: |SecretBlox |
+ro: |SecretBlox |
+es: |SecretBlox |
+pt: |SecretBlox |
+fr: |SecretBlox |
+
+en:  is out. To update: application menu, right-click SecretBlox > Update (or secretblox --update).
+ro:  a apărut. Pentru actualizare: meniul aplicațiilor, clic dreapta pe SecretBlox > Actualizează (sau secretblox --update).
+es:  ya salió. Para actualizar: menú de aplicaciones, clic derecho en SecretBlox > Actualizar (o secretblox --update).
+pt:  saiu. Para atualizar: menu de aplicações, botão direito no SecretBlox > Atualizar (ou secretblox --update).
+br:  saiu. Para atualizar: menu de aplicativos, botão direito no SecretBlox > Atualizar (ou secretblox --update).
+fr:  est sorti. Pour mettre à jour : menu des applications, clic droit sur SecretBlox > Mettre à jour (ou secretblox --update).
+
+en: Cannot read the version on GitHub (internet? curl?).
+ro: Nu pot citi versiunea de pe GitHub (internet? curl?).
+es: No puedo leer la versión en GitHub (¿internet? ¿curl?).
+pt: Não consigo ler a versão no GitHub (internet? curl?).
+fr: Impossible de lire la version sur GitHub (Internet ? curl ?).
+
+en: Update failed: no internet, or curl is missing.
+ro: Actualizare eșuată: fără internet sau lipsește curl.
+es: La actualización falló: sin internet, o falta curl.
+pt: A atualização falhou: sem internet, ou falta o curl.
+fr: Échec de la mise à jour : pas d'Internet, ou curl manquant.
+
+en: You already have the latest version (%s).\n
+ro: Ai deja ultima versiune (%s).\n
+es: Ya tienes la última versión (%s).\n
+pt: Já tens a última versão (%s).\n
+br: Você já tem a última versão (%s).\n
+fr: Tu as déjà la dernière version (%s).\n
+
+en: SecretBlox is up to date.
+ro: SecretBlox este la zi.
+es: SecretBlox está actualizado.
+pt: O SecretBlox está atualizado.
+fr: SecretBlox est à jour.
+
+en: Downloading SecretBlox %s...\n
+ro: Descarc SecretBlox %s...\n
+es: Descargando SecretBlox %s...\n
+pt: A transferir o SecretBlox %s...\n
+br: Baixando o SecretBlox %s...\n
+fr: Téléchargement de SecretBlox %s...\n
+
+en: The downloaded file does not match: not installing it.
+ro: Fișierul descărcat nu corespunde: nu îl instalez.
+es: El archivo descargado no coincide: no lo instalo.
+pt: O ficheiro transferido não corresponde: não o instalo.
+br: O arquivo baixado não confere: não vou instalar.
+fr: Le fichier téléchargé ne correspond pas : je ne l'installe pas.
+
+en: SecretBlox updated. Reopen Sober if it is open.
+ro: SecretBlox actualizat. Redeschide Sober dacă e deschis.
+es: SecretBlox actualizado. Vuelve a abrir Sober si está abierto.
+pt: SecretBlox atualizado. Volta a abrir o Sober se estiver aberto.
+br: SecretBlox atualizado. Abra o Sober de novo se estiver aberto.
+fr: SecretBlox mis à jour. Rouvre Sober s'il est ouvert.
+
+en: Update failed: try again or download the zip from GitHub.
+ro: Actualizare eșuată: reîncearcă sau descarcă zip-ul de pe GitHub.
+es: La actualización falló: inténtalo de nuevo o descarga el zip de GitHub.
+pt: A atualização falhou: tenta de novo ou transfere o zip do GitHub.
+br: A atualização falhou: tente de novo ou baixe o zip do GitHub.
+fr: Échec de la mise à jour : réessaie ou télécharge le zip sur GitHub.
+
+en: SecretBlox is not running.
+ro: SecretBlox nu rulează.
+es: SecretBlox no está en ejecución.
+pt: O SecretBlox não está a correr.
+br: O SecretBlox não está em execução.
+fr: SecretBlox n'est pas lancé.
+
+en: Motion blur on
+ro: Motion blur pornit
+es: Motion blur activado
+pt: Motion blur ligado
+fr: Motion blur activé
+
+en: Motion blur off
+ro: Motion blur oprit
+es: Motion blur desactivado
+pt: Motion blur desligado
+fr: Motion blur désactivé
+
+en: Trail length: %d%%.\n
+ro: Lungimea dârei: %d%%.\n
+es: Largo de la estela: %d%%.\n
+pt: Comprimento do rasto: %d%%.\n
+br: Comprimento do rastro: %d%%.\n
+fr: Longueur de la traînée : %d%%.\n
+
+en: Profile: %s.\n
+ro: Profil: %s.\n
+es: Perfil: %s.\n
+pt: Perfil: %s.\n
+fr: Profil : %s.\n
+
+en: |Profile: |
+ro: |Profil: |
+es: |Perfil: |
+pt: |Perfil: |
+fr: |Profil : |
+
+en: . It applies the next time Sober starts.
+ro: . Se aplică la următoarea pornire a Sober.
+es: . Se aplica la próxima vez que se inicie Sober.
+pt: . Aplica-se na próxima vez que o Sober arrancar.
+br: . Vale a partir da próxima vez que o Sober iniciar.
+fr: . Appliqué au prochain démarrage de Sober.
+
+en: The automatic profile is applied the next time SecretBlox starts.
+ro: Profilul automat se aplică la următoarea pornire a SecretBlox.
+es: El perfil automático se aplica la próxima vez que se inicie SecretBlox.
+pt: O perfil automático é aplicado na próxima vez que o SecretBlox arrancar.
+br: O perfil automático é aplicado na próxima vez que o SecretBlox iniciar.
+fr: Le profil automatique sera appliqué au prochain démarrage de SecretBlox.
+
+en: Sober's original FastFlags restored.
+ro: FastFlag-urile originale ale Sober au fost restaurate.
+es: FastFlags originales de Sober restauradas.
+pt: FastFlags originais do Sober repostas.
+br: FastFlags originais do Sober restauradas.
+fr: FastFlags d'origine de Sober restaurées.
+
+en: Mode: %s.\n
+ro: Mod: %s.\n
+es: Modo: %s.\n
+pt: Modo: %s.\n
+fr: Mode : %s.\n
+
+en: Reopen Sober to start the motion blur.
+ro: Redeschide Sober ca să pornească motion blur-ul.
+es: Vuelve a abrir Sober para activar el motion blur.
+pt: Volta a abrir o Sober para ligar o motion blur.
+br: Abra o Sober de novo para ligar o motion blur.
+fr: Rouvre Sober pour activer le motion blur.
+
+en: Language: %s.\n
+ro: Limbă: %s.\n
+es: Idioma: %s.\n
+pt: Idioma: %s.\n
+fr: Langue : %s.\n
+
+en: Done: %s. It takes effect the next time you open Sober.\n
+ro: Gata: %s. Se aplică data viitoare când deschizi Sober.\n
+es: Hecho: %s. Vale desde la próxima vez que abras Sober.\n
+pt: Feito: %s. Vale a partir da próxima vez que abrires o Sober.\n
+br: Pronto: %s. Vale a partir da próxima vez que você abrir o Sober.\n
+fr: C'est fait : %s. Appliqué au prochain lancement de Sober.\n
+
+en: SecretBlox %s for Linux (Sober)\n  secretblox               start (normally starts by itself)\n  secretblox --toggle      motion blur on / off\n  secretblox --amount N    trail length (25-400, 200 = normal)\n  secretblox --profile auto|max|balanced|performance|none\n  secretblox --restore     puts Sober's original FastFlags back\n  secretblox --mode vulkan|overlay   vulkan = inside Sober (recommended)\n  secretblox --language auto|it|en|ro|es|es-MX|pt|pt-BR|fr|fr-CA\n  secretblox --set name=value   more optimization options (see config.ini)\n  secretblox --update      downloads and installs the new version\n  secretblox --status      what it is doing\n  secretblox --quit        closes it\n
+ro: SecretBlox %s pentru Linux (Sober)\n  secretblox               pornește (de obicei pornește singur)\n  secretblox --toggle      pornește / oprește motion blur-ul\n  secretblox --amount N    lungimea dârei (25-400, 200 = normal)\n  secretblox --profile auto|max|balanced|performance|none\n  secretblox --restore     pune înapoi FastFlag-urile originale ale Sober\n  secretblox --mode vulkan|overlay   vulkan = în Sober (recomandat)\n  secretblox --language auto|it|en|ro|es|es-MX|pt|pt-BR|fr|fr-CA\n  secretblox --set nume=valoare   alte opțiuni de optimizare (vezi config.ini)\n  secretblox --update      descarcă și instalează versiunea nouă\n  secretblox --status      ce face acum\n  secretblox --quit        îl închide\n
+es: SecretBlox %s para Linux (Sober)\n  secretblox               inicia (normalmente arranca solo)\n  secretblox --toggle      activa / desactiva el motion blur\n  secretblox --amount N    largo de la estela (25-400, 200 = normal)\n  secretblox --profile auto|max|balanced|performance|none\n  secretblox --restore     devuelve las FastFlags originales de Sober\n  secretblox --mode vulkan|overlay   vulkan = dentro de Sober (recomendado)\n  secretblox --language auto|it|en|ro|es|es-MX|pt|pt-BR|fr|fr-CA\n  secretblox --set nombre=valor   más opciones de optimización (ver config.ini)\n  secretblox --update      descarga e instala la versión nueva\n  secretblox --status      qué está haciendo\n  secretblox --quit        lo cierra\n
+pt: SecretBlox %s para Linux (Sober)\n  secretblox               inicia (normalmente arranca sozinho)\n  secretblox --toggle      liga / desliga o motion blur\n  secretblox --amount N    comprimento do rasto (25-400, 200 = normal)\n  secretblox --profile auto|max|balanced|performance|none\n  secretblox --restore     repõe as FastFlags originais do Sober\n  secretblox --mode vulkan|overlay   vulkan = dentro do Sober (recomendado)\n  secretblox --language auto|it|en|ro|es|es-MX|pt|pt-BR|fr|fr-CA\n  secretblox --set nome=valor   mais opções de otimização (ver config.ini)\n  secretblox --update      transfere e instala a versão nova\n  secretblox --status      o que está a fazer\n  secretblox --quit        fecha-o\n
+br: SecretBlox %s para Linux (Sober)\n  secretblox               inicia (normalmente inicia sozinho)\n  secretblox --toggle      liga / desliga o motion blur\n  secretblox --amount N    comprimento do rastro (25-400, 200 = normal)\n  secretblox --profile auto|max|balanced|performance|none\n  secretblox --restore     restaura as FastFlags originais do Sober\n  secretblox --mode vulkan|overlay   vulkan = dentro do Sober (recomendado)\n  secretblox --language auto|it|en|ro|es|es-MX|pt|pt-BR|fr|fr-CA\n  secretblox --set nome=valor   mais opções de otimização (veja config.ini)\n  secretblox --update      baixa e instala a versão nova\n  secretblox --status      o que está fazendo\n  secretblox --quit        fecha o programa\n
+fr: SecretBlox %s pour Linux (Sober)\n  secretblox               démarre (en général il démarre tout seul)\n  secretblox --toggle      active / désactive le motion blur\n  secretblox --amount N    longueur de la traînée (25-400, 200 = normal)\n  secretblox --profile auto|max|balanced|performance|none\n  secretblox --restore     remet les FastFlags d'origine de Sober\n  secretblox --mode vulkan|overlay   vulkan = dans Sober (conseillé)\n  secretblox --language auto|it|en|ro|es|es-MX|pt|pt-BR|fr|fr-CA\n  secretblox --set nom=valeur   plus d'options d'optimisation (voir config.ini)\n  secretblox --update      télécharge et installe la nouvelle version\n  secretblox --status      ce qu'il est en train de faire\n  secretblox --quit        le ferme\n
+
+en: SecretBlox is already running.
+ro: SecretBlox rulează deja.
+es: SecretBlox ya está en ejecución.
+pt: O SecretBlox já está a correr.
+br: O SecretBlox já está em execução.
+fr: SecretBlox est déjà lancé.
+
+en: automatic
+ro: automat
+es: automático
+pt: automático
+fr: automatique
+
+en: max quality
+ro: calitate maximă
+es: calidad máxima
+pt: qualidade máxima
+fr: qualité maximale
+
+en: balanced
+ro: echilibrat
+es: equilibrado
+pt: equilibrado
+fr: équilibré
+
+en: max performance
+ro: performanță maximă
+es: rendimiento máximo
+pt: desempenho máximo
+fr: performances max
+
+en: leave Sober alone
+ro: nu modifica Sober
+es: no modificar Sober
+pt: não modificar o Sober
+fr: ne pas modifier Sober
+
+en: Waiting for Roblox
+ro: Aștept Roblox
+es: Esperando a Roblox
+pt: À espera do Roblox
+br: Esperando o Roblox
+fr: En attente de Roblox
+
+en: Error: Metal not available
+ro: Eroare: Metal nu este disponibil
+es: Error: Metal no disponible
+pt: Erro: Metal indisponível
+fr: Erreur : Metal indisponible
+
+en: SecretBlox %@ is out
+ro: A apărut SecretBlox %@
+es: Ya salió SecretBlox %@
+pt: Saiu o SecretBlox %@
+fr: SecretBlox %@ est sorti
+
+en: Download the new zip? Then open the app inside it and move it to Applications in place of the old one (quit SecretBlox from its menu first).
+ro: Descarci noul zip? Apoi deschide aplicația din el și mut-o în Aplicații în locul celei vechi (mai întâi închide SecretBlox din meniul lui).
+es: ¿Descargar el nuevo zip? Luego abre la app que contiene y muévela a Aplicaciones en lugar de la antigua (antes cierra SecretBlox desde su menú).
+pt: Transferir o novo zip? Depois abre a app que está lá dentro e move-a para Aplicações no lugar da antiga (antes fecha o SecretBlox no menu dele).
+br: Baixar o novo zip? Depois abra o app que está dentro dele e mova para Aplicativos no lugar do antigo (antes feche o SecretBlox pelo menu dele).
+fr: Télécharger le nouveau zip ? Ouvre ensuite l'app qu'il contient et déplace-la dans Applications à la place de l'ancienne (quitte d'abord SecretBlox depuis son menu).
+
+en: Download
+ro: Descarcă
+es: Descargar
+pt: Transferir
+br: Baixar
+fr: Télécharger
+
+en: Later
+ro: Mai târziu
+es: Más tarde
+pt: Mais tarde
+fr: Plus tard
+
+en: Update to %@…
+ro: Actualizează la %@…
+es: Actualizar a %@…
+pt: Atualizar para %@…
+fr: Mettre à jour vers %@…
+
+en: Trail strength
+ro: Intensitatea dârei
+es: Intensidad de la estela
+pt: Intensidade do rasto
+br: Intensidade do rastro
+fr: Intensité de la traînée
+
+en: Light
+ro: Ușoară
+es: Suave
+pt: Leve
+fr: Légère
+
+en: Normal
+ro: Normală
+es: Normal
+pt: Normal
+fr: Normale
+
+en: Strong
+ro: Puternică
+es: Fuerte
+pt: Forte
+fr: Forte
+
+en: Maximum
+ro: Maximă
+es: Máxima
+pt: Máxima
+fr: Maximale
+
+en: Open the Screen Recording permission…
+ro: Deschide permisiunea Înregistrare ecran…
+es: Abrir el permiso de Grabación de pantalla…
+pt: Abrir a permissão Gravação do ecrã…
+br: Abrir a permissão Gravação de Tela…
+fr: Ouvrir l'autorisation Enregistrement de l'écran…
+
+en: Like the Mac
+ro: Ca Mac-ul
+es: Como el Mac
+pt: Como o Mac
+fr: Comme le Mac
+
+en: Open at login
+ro: Deschide la autentificare
+es: Abrir al iniciar sesión
+pt: Abrir ao iniciar sessão
+br: Abrir ao iniciar a sessão
+fr: Ouvrir à la connexion
+
+en: Tell me about new versions
+ro: Anunță-mă despre versiuni noi
+es: Avísame de versiones nuevas
+pt: Avisa-me de versões novas
+br: Me avise sobre versões novas
+fr: Préviens-moi des nouvelles versions
+
+en: Quit SecretBlox
+ro: Ieși din SecretBlox
+es: Salir de SecretBlox
+pt: Sair do SecretBlox
+fr: Quitter SecretBlox
+
+en: SecretBlox needs a permission
+ro: SecretBlox are nevoie de o permisiune
+es: SecretBlox necesita un permiso
+pt: O SecretBlox precisa de uma permissão
+fr: SecretBlox a besoin d'une autorisation
+
+en: Open Settings
+ro: Deschide Configurări
+es: Abrir Ajustes
+pt: Abrir Definições
+br: Abrir Ajustes
+fr: Ouvrir Réglages
+
+en: Screen Recording permission needed
+ro: E nevoie de permisiunea Înregistrare ecran
+es: Hace falta el permiso de Grabación de pantalla
+mx: Se necesita el permiso de Grabación de pantalla
+pt: É preciso a permissão Gravação do ecrã
+br: É preciso a permissão Gravação de Tela
+fr: Autorisation Enregistrement de l'écran requise
+
+en: Motion blur active on Roblox
+ro: Motion blur activ pe Roblox
+es: Motion blur activo en Roblox
+pt: Motion blur ativo no Roblox
+fr: Motion blur actif sur Roblox
+
+en: To blur Roblox while you move, SecretBlox has to see the game's window. It records and sends nothing.\n\nIn System Settings → Privacy & Security → Screen Recording (or \"Screen & System Audio Recording\") turn on SecretBlox. If the Mac asks, quit and reopen SecretBlox.
+ro: Ca să estompeze Roblox când te miști, SecretBlox trebuie să vadă fereastra jocului. Nu înregistrează și nu trimite nimic.\n\nÎn Configurări sistem → Confidențialitate și securitate → Înregistrare ecran (sau \"Înregistrare ecran și audio sistem\") activează SecretBlox. Dacă Mac-ul cere, închide și redeschide SecretBlox.
+es: Para desenfocar Roblox mientras te mueves, SecretBlox tiene que ver la ventana del juego. No graba ni envía nada.\n\nEn Ajustes del Sistema → Privacidad y seguridad → Grabación de pantalla (o \"Grabación de pantalla y audio del sistema\") activa SecretBlox. Si el Mac te lo pide, cierra y vuelve a abrir SecretBlox.
+pt: Para desfocar o Roblox enquanto te mexes, o SecretBlox tem de ver a janela do jogo. Não grava nem envia nada.\n\nEm Definições do Sistema → Privacidade e segurança → Gravação do ecrã (ou \"Gravação do ecrã e áudio do sistema\") ativa o SecretBlox. Se o Mac pedir, sai e volta a abrir o SecretBlox.
+br: Para desfocar o Roblox enquanto você se move, o SecretBlox precisa ver a janela do jogo. Ele não grava nem envia nada.\n\nEm Ajustes do Sistema → Privacidade e Segurança → Gravação de Tela (ou \"Gravação de Tela e Áudio do Sistema\") ative o SecretBlox. Se o Mac pedir, saia e abra o SecretBlox de novo.
+fr: Pour flouter Roblox quand tu bouges, SecretBlox doit voir la fenêtre du jeu. Il n'enregistre et n'envoie rien.\n\nDans Réglages Système → Confidentialité et sécurité → Enregistrement de l'écran (ou « Enregistrement de l'écran et de l'audio du système ») active SecretBlox. Si le Mac le demande, quitte et rouvre SecretBlox.
+
+nsis: WelcomeTitle
+ro: Bun venit în SecretBlox
+es: Bienvenido a SecretBlox
+pt: Bem-vindo ao SecretBlox
+fr: Bienvenue dans SecretBlox
+
+nsis: WelcomeText
+ro: SecretBlox adaugă un motion blur adevărat în Roblox și optimizează Roblox pentru PC-ul tău.$\r$\n$\r$\n- Motion blur pe direcția mișcării, cu HUD-ul și interfața mereu clare$\r$\n- Optimizare automată după placa video$\r$\n- Merge cu Froststrap, Bloxstrap, Fishstrap și Roblox simplu$\r$\n- Nu modifică Roblox și nici fișierele jocului: fără risc de ban$\r$\n$\r$\nApasă Înainte pentru a continua.
+es: SecretBlox añade un motion blur de verdad a Roblox y optimiza Roblox para tu PC.$\r$\n$\r$\n- Motion blur en la dirección del movimiento, con el HUD y la interfaz siempre nítidos$\r$\n- Optimización automática según tu tarjeta gráfica$\r$\n- Funciona con Froststrap, Bloxstrap, Fishstrap y Roblox normal$\r$\n- No modifica Roblox ni sus archivos de juego: sin riesgo de ban$\r$\n$\r$\nHaz clic en Siguiente para continuar.
+mx: SecretBlox agrega un motion blur de verdad a Roblox y optimiza Roblox para tu PC.$\r$\n$\r$\n- Motion blur en la dirección del movimiento, con el HUD y la interfaz siempre nítidos$\r$\n- Optimización automática según tu tarjeta de video$\r$\n- Funciona con Froststrap, Bloxstrap, Fishstrap y Roblox normal$\r$\n- No modifica Roblox ni sus archivos de juego: sin riesgo de ban$\r$\n$\r$\nHaz clic en Siguiente para continuar.
+pt: O SecretBlox adiciona um motion blur a sério ao Roblox e otimiza o Roblox para o teu PC.$\r$\n$\r$\n- Motion blur na direção do movimento, com o HUD e a interface sempre nítidos$\r$\n- Otimização automática de acordo com a placa gráfica$\r$\n- Funciona com Froststrap, Bloxstrap, Fishstrap e o Roblox normal$\r$\n- Não modifica o Roblox nem os ficheiros do jogo: sem risco de ban$\r$\n$\r$\nClica em Seguinte para continuar.
+br: O SecretBlox adiciona um motion blur de verdade ao Roblox e otimiza o Roblox para o seu PC.$\r$\n$\r$\n- Motion blur na direção do movimento, com o HUD e a interface sempre nítidos$\r$\n- Otimização automática de acordo com a placa de vídeo$\r$\n- Funciona com Froststrap, Bloxstrap, Fishstrap e o Roblox normal$\r$\n- Não modifica o Roblox nem os arquivos do jogo: sem risco de ban$\r$\n$\r$\nClique em Avançar para continuar.
+fr: SecretBlox ajoute un vrai motion blur à Roblox et optimise Roblox pour ton PC.$\r$\n$\r$\n- Motion blur dans le sens du mouvement, avec le HUD et l'interface toujours nets$\r$\n- Optimisation automatique selon ta carte graphique$\r$\n- Fonctionne avec Froststrap, Bloxstrap, Fishstrap et Roblox normal$\r$\n- Ne modifie ni Roblox ni ses fichiers de jeu : aucun risque de ban$\r$\n$\r$\nClique sur Suivant pour continuer.
+
+nsis: FinishTitle
+ro: SecretBlox este instalat
+es: SecretBlox está instalado
+pt: O SecretBlox está instalado
+fr: SecretBlox est installé
+
+nsis: FinishText
+ro: SecretBlox rămâne activ lângă ceas și pornește singur când joci Roblox.$\r$\n$\r$\nCtrl+Alt+B pornește și oprește motion blur-ul.$\r$\n$\r$\nFă clic pe pictograma SecretBlox ca să deschizi setările și ultimele jocuri.
+es: SecretBlox se queda activo junto al reloj y se enciende solo cuando juegas a Roblox.$\r$\n$\r$\nCtrl+Alt+B activa y desactiva el motion blur.$\r$\n$\r$\nHaz clic en el icono de SecretBlox para abrir los ajustes y los últimos juegos.
+mx: SecretBlox se queda activo junto al reloj y se enciende solo cuando juegas Roblox.$\r$\n$\r$\nCtrl+Alt+B activa y desactiva el motion blur.$\r$\n$\r$\nHaz clic en el ícono de SecretBlox para abrir la configuración y los últimos juegos.
+pt: O SecretBlox fica ativo junto ao relógio e liga-se sozinho quando jogas Roblox.$\r$\n$\r$\nCtrl+Alt+B liga e desliga o motion blur.$\r$\n$\r$\nClica no ícone do SecretBlox para abrir as definições e os últimos jogos.
+br: O SecretBlox fica ativo ao lado do relógio e liga sozinho quando você joga Roblox.$\r$\n$\r$\nCtrl+Alt+B liga e desliga o motion blur.$\r$\n$\r$\nClique no ícone do SecretBlox para abrir as configurações e os últimos jogos.
+fr: SecretBlox reste actif près de l'horloge et s'active tout seul quand tu joues à Roblox.$\r$\n$\r$\nCtrl+Alt+B active et désactive le motion blur.$\r$\n$\r$\nClique sur l'icône de SecretBlox pour ouvrir les réglages et tes derniers jeux.
+
+nsis: RunText
+ro: Pornește SecretBlox
+es: Iniciar SecretBlox
+pt: Iniciar o SecretBlox
+fr: Lancer SecretBlox
+
+nsis: SecMainName
+ro: SecretBlox (obligatoriu)
+es: SecretBlox (obligatorio)
+pt: SecretBlox (obrigatório)
+fr: SecretBlox (obligatoire)
+
+nsis: SecDesktopName
+ro: Scurtătură pe desktop
+es: Acceso directo en el escritorio
+pt: Atalho no ambiente de trabalho
+br: Atalho na área de trabalho
+fr: Raccourci sur le bureau
+
+nsis: SecAutostartName
+ro: Pornește SecretBlox cu Windows
+es: Iniciar SecretBlox con Windows
+pt: Iniciar o SecretBlox com o Windows
+fr: Lancer SecretBlox avec Windows
+
+nsis: UninstallLink
+ro: Dezinstalează SecretBlox
+es: Desinstalar SecretBlox
+pt: Desinstalar o SecretBlox
+fr: Désinstaller SecretBlox

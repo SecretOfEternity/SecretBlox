@@ -39,8 +39,16 @@ Type=Application
 Name=SecretBlox
 GenericName=Motion blur for Roblox
 GenericName[it]=Motion blur per Roblox
+GenericName[ro]=Motion blur pentru Roblox
+GenericName[es]=Motion blur para Roblox
+GenericName[pt]=Motion blur para o Roblox
+GenericName[fr]=Motion blur pour Roblox
 Comment=Turns SecretBlox's motion blur on or off (Sober)
 Comment[it]=Accende o spegne il motion blur di SecretBlox (Sober)
+Comment[ro]=Pornește sau oprește motion blur-ul SecretBlox (Sober)
+Comment[es]=Activa o desactiva el motion blur de SecretBlox (Sober)
+Comment[pt]=Liga ou desliga o motion blur do SecretBlox (Sober)
+Comment[fr]=Active ou désactive le motion blur de SecretBlox (Sober)
 Exec="$BIN/secretblox" --toggle
 Icon=secretblox
 Categories=Game;Utility;
@@ -50,41 +58,75 @@ Actions=status;update;max;balanced;performance;auto;restore;uninstall;
 [Desktop Action status]
 Name=What SecretBlox is doing
 Name[it]=Cosa sta facendo SecretBlox
+Name[ro]=Ce face SecretBlox
+Name[es]=Qué está haciendo SecretBlox
+Name[pt]=O que o SecretBlox está a fazer
+Name[pt_BR]=O que o SecretBlox está fazendo
+Name[fr]=Ce que fait SecretBlox
 Exec="$BIN/secretblox" --status
 
 [Desktop Action update]
 Name=Update SecretBlox
 Name[it]=Aggiorna SecretBlox
+Name[ro]=Actualizează SecretBlox
+Name[es]=Actualizar SecretBlox
+Name[pt]=Atualizar o SecretBlox
+Name[fr]=Mettre à jour SecretBlox
 Exec="$BIN/secretblox" --update
 
 [Desktop Action max]
 Name=Profile: max quality
 Name[it]=Profilo: qualità massima
+Name[ro]=Profil: calitate maximă
+Name[es]=Perfil: calidad máxima
+Name[pt]=Perfil: qualidade máxima
+Name[fr]=Profil : qualité maximale
 Exec="$BIN/secretblox" --profile max
 
 [Desktop Action balanced]
 Name=Profile: balanced
 Name[it]=Profilo: bilanciato
+Name[ro]=Profil: echilibrat
+Name[es]=Perfil: equilibrado
+Name[pt]=Perfil: equilibrado
+Name[fr]=Profil : équilibré
 Exec="$BIN/secretblox" --profile balanced
 
 [Desktop Action performance]
 Name=Profile: max performance
 Name[it]=Profilo: prestazioni massime
+Name[ro]=Profil: performanță maximă
+Name[es]=Perfil: rendimiento máximo
+Name[pt]=Perfil: desempenho máximo
+Name[fr]=Profil : performances max
 Exec="$BIN/secretblox" --profile performance
 
 [Desktop Action auto]
 Name=Profile: automatic
 Name[it]=Profilo: automatico
+Name[ro]=Profil: automat
+Name[es]=Perfil: automático
+Name[pt]=Perfil: automático
+Name[fr]=Profil : automatique
 Exec="$BIN/secretblox" --profile auto
 
 [Desktop Action restore]
 Name=Restore Sober's original FastFlags
 Name[it]=Ripristina le FastFlag originali di Sober
+Name[ro]=Restaurează FastFlag-urile originale ale Sober
+Name[es]=Restaurar las FastFlags originales de Sober
+Name[pt]=Repor as FastFlags originais do Sober
+Name[pt_BR]=Restaurar as FastFlags originais do Sober
+Name[fr]=Restaurer les FastFlags d'origine de Sober
 Exec="$BIN/secretblox" --restore
 
 [Desktop Action uninstall]
 Name=Uninstall SecretBlox
 Name[it]=Disinstalla SecretBlox
+Name[ro]=Dezinstalează SecretBlox
+Name[es]=Desinstalar SecretBlox
+Name[pt]=Desinstalar o SecretBlox
+Name[fr]=Désinstaller SecretBlox
 Exec=sh "$SHARE/secretblox/uninstall.sh"
 DESK
 

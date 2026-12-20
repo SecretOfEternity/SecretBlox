@@ -4,7 +4,7 @@
 
 <h1 align="center">SecretBlox <sup>alpha</sup></h1>
 
-<p align="center"><b>Alpha (1.9.1):</b> funziona, ma è ancora in prova e può mostrare dei glitch. Su Windows e Mac, sui PC poco potenti (giochi sotto i 50 FPS circa), il blur si abbassa da solo, perché viene disegnato con un fotogramma di ritardo e mostrerebbe una seconda copia spostata della scena.</p>
+<p align="center"><b>Alpha (1.10):</b> funziona, ma è ancora in prova e può mostrare dei glitch. Su Windows e Mac, sui PC poco potenti (giochi sotto i 50 FPS circa), il blur si abbassa da solo, perché viene disegnato con un fotogramma di ritardo e mostrerebbe una seconda copia spostata della scena.</p>
 
 <p align="center">
   Motion blur vero per Roblox e ottimizzazione automatica, per Windows, Mac e Linux.<br>
@@ -25,7 +25,8 @@
 - **Ottimizzazione di Roblox** (Windows e Linux): guarda il tuo PC e sceglie il profilo giusto, da *Qualità massima* (texture più nitide, senza perdere FPS) a *Prestazioni massime* per i PC deboli. Usa solo FastFlag permesse da Roblox, quindi non rischi ban, e prima di cambiare qualcosa fa sempre una copia. Con "Ripristina originali" torna tutto com'era.
 - **Più scelte di ottimizzazione** (Windows e Linux, dalla 1.9): oltre al profilo puoi scegliere dettaglio grafico, texture, anti-aliasing, erba, distanza dei dettagli, luci più semplici, cielo semplice, motore grafico e, su Windows, il limite di FPS di Roblox e la scheda video veloce sui portatili che ne hanno due.
 - **Aggiornamenti automatici** (dalla 1.9): SecretBlox ti avvisa quando esce una nuova versione. Su Windows la installi con un clic e le tue impostazioni restano; su Linux è una voce del menu; su Mac il menu apre il nuovo download.
-- **Italiano e inglese**: segue la lingua del sistema, e la puoi cambiare nelle impostazioni.
+- **Launcher** (Windows, dalla 1.10): gli ultimi giochi a cui hai giocato, con le loro icone prese da Roblox. Con un clic ci rientri, "Ultimo server" ti riporta nel server dov'eri, e la lista dei server pubblici (giocatori, ping medio, FPS) ti fa scegliere dove entrare. Legge i diari di Roblox e le pagine pubbliche di Roblox: non fa mai il login e non tocca il tuo account.
+- **9 lingue**: italiano, inglese, rumeno, spagnolo (Spagna e Messico), portoghese (Portogallo e Brasile), francese (Francia e Canada). Segue la lingua del sistema, e la puoi cambiare nelle impostazioni.
 
 | | Windows | Mac | Linux |
 |---|---|---|---|

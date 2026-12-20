@@ -24,7 +24,7 @@
 //        secretblox --restore       Sober's original FastFlags back
 //        secretblox --status        what it is doing
 //        secretblox --mode vulkan|overlay
-//        secretblox --language auto|it|en
+//        secretblox --language auto|it|en|ro|es|es-MX|pt|pt-BR|fr|fr-CA
 //        secretblox --quit
 
 #include <wayland-client.h>
@@ -48,6 +48,7 @@
 #include <unistd.h>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 #define namespace namespace_   // a parameter name in this C header
 #include "proto/wlr-layer-shell-unstable-v1-client.h"
@@ -57,8 +58,8 @@
 #include "proto/xdg-shell-client.h"
 #include "pwcap.h"
 
-#define VERSION "1.9.1 alpha"
-#define SB_BUILD 20   // decides which version is newer (the update check compares it with version.txt on GitHub)
+#define VERSION "1.10 alpha"
+#define SB_BUILD 21   // decides which version is newer (the update check compares it with version.txt on GitHub)
 #define BUS_NAME "io.github.secretblox"
 
 // ---------------------------------------------------------------- settings, log
@@ -68,7 +69,7 @@ static bool g_enabled = true;
 static int g_amountPct = 200, g_maxBlurPx = 120, g_profile = 0;
 static std::string g_games = "sober";     // window classes that get the blur (substring, ; separated)
 static std::string g_mode = "vulkan";     // vulkan (layer inside Sober) or overlay (window capture + layer-shell)
-static std::string g_language = "auto";   // auto, it, en
+static std::string g_language = "auto";   // auto, it, en, ro, es, es-MX, pt, pt-BR, fr, fr-CA
 static bool g_it = false;                 // Italian texts (else English)
 static bool g_updCheck = true;            // look for new versions
 // more optimization options (0 = automatic: the profile decides); only FastFlags on Roblox's allowlist
@@ -76,18 +77,51 @@ struct Advanced { int renderer = 0, detail = 0, textures = 0, msaa = 0, grass = 
 static Advanced g_adv;
 struct UpdInfo { int build = 0; std::string version, linuxSha; };
 static UpdInfo g_upd;   // the newest version published, when newer than this one (main thread only)
-#define TR(it, en) (g_it ? (it) : (en))
+// Every text is written in Italian and English in the code; the other languages look the English text up in
+// lang.inc (written by i18n/make.py from i18n/strings.txt). A text not found there stays in English.
+static int g_lang = 2;   // 1 it, 2 en, 3 ro, 4 es, 5 es-MX, 6 pt, 7 pt-BR, 8 fr, 9 fr-CA
+static const char* Tr(const char* it, const char* en);
+#define TR(it, en) Tr(it, en)
 static bool OverlayMode() { return g_mode == "overlay"; }
 
+static const char* const kLangCodes[10] = {"auto", "it", "en", "ro", "es", "es-MX", "pt", "pt-BR", "fr", "fr-CA"};
+static int LangFromCode(const std::string& c) {   // "pt_BR.UTF-8", "es-MX", "fr" ... -> 1-9 (0: not one of ours)
+    std::string l = c.substr(0, 2), r = c.size() >= 5 && (c[2] == '_' || c[2] == '-') ? c.substr(3, 2) : "";
+    if (l == "it") return 1;
+    if (l == "en") return 2;
+    if (l == "ro") return 3;
+    if (l == "es") return r.empty() || r == "ES" ? 4 : 5;   // other countries: Latin American Spanish
+    if (l == "pt") return r == "BR" ? 7 : 6;
+    if (l == "fr") return r == "CA" ? 9 : 8;
+    return 0;
+}
 static void PickLanguage() {
-    if (g_language == "it") { g_it = true; return; }
-    if (g_language == "en") { g_it = false; return; }
-    const char* vars[] = {"LC_ALL", "LC_MESSAGES", "LANGUAGE", "LANG"};
-    for (const char* v : vars) {
-        const char* x = getenv(v);
-        if (x && *x) { g_it = !strncmp(x, "it", 2); return; }
+    g_lang = g_language == "auto" ? 0 : LangFromCode(g_language);
+    if (!g_lang) {
+        const char* vars[] = {"LC_ALL", "LC_MESSAGES", "LANGUAGE", "LANG"};
+        for (const char* v : vars) {
+            const char* x = getenv(v);
+            if (x && *x) { g_lang = LangFromCode(x); break; }
+        }
     }
-    g_it = false;
+    if (!g_lang) g_lang = 2;
+    g_it = g_lang == 1;
+}
+
+#include "lang.inc"
+static const char* Tr(const char* it, const char* en) {
+    if (g_lang == 1) return it;
+    if (g_lang < 3 || g_lang > 9) return en;
+    static std::unordered_map<std::string, int> index;
+    if (index.empty())
+        for (int i = 0; i < (int)(sizeof(kTrText) / sizeof(kTrText[0])); i++) index[kTrText[i][0]] = i;
+    auto f = index.find(en);
+    if (f == index.end()) return en;
+    const char* const* row = kTrText[f->second];
+    int c = g_lang - 2;   // 1 ro, 2 es, 3 es-MX, 4 pt, 5 pt-BR, 6 fr, 7 fr-CA
+    const char* v = row[c];
+    if (!v && (c == 3 || c == 5 || c == 7)) v = row[c - 1];
+    return v ? v : en;
 }
 static std::string g_restoreToken;        // the portal's remembered permission
 static bool g_testSource = false;         // testing: a synthetic moving picture instead of the portal
@@ -164,7 +198,7 @@ static void LoadConfig() {
         else if (k == "profile") g_profile = Clamp(ToInt(v.c_str()), 0, 4);
         else if (k == "games") g_games = v;
         else if (k == "mode") g_mode = v == "overlay" ? "overlay" : "vulkan";
-        else if (k == "language") g_language = v == "it" || v == "en" ? v : "auto";
+        else if (k == "language") g_language = LangFromCode(v) ? kLangCodes[LangFromCode(v)] : "auto";
         else if (k == "update_check") g_updCheck = ToInt(v.c_str()) != 0;
         else if (k == "renderer") g_adv.renderer = v == "vulkan" ? 1 : v == "opengl" ? 2 : 0;
         else if (k == "detail") g_adv.detail = Clamp(ToInt(v.c_str()), 0, 4);
@@ -197,7 +231,7 @@ static void SaveConfig() {
              "profile=%d\n"
              "# mode: vulkan (inside Sober, recommended) or overlay (Sober in OpenGL mode, KDE Plasma only)\n"
              "mode=%s\n"
-             "# language: auto, it, en\n"
+             "# language: auto, it, en, ro, es, es-MX, pt, pt-BR, fr, fr-CA\n"
              "language=%s\n"
              "# games: window classes that get the motion blur in overlay mode (separated by ;)\n"
              "games=%s\n"
@@ -266,7 +300,8 @@ static const FlagDef kFlags[] = {
 static const char* ProfileName(int p) {
     static const char* it[5] = {"automatico", "qualita' massima", "bilanciato", "prestazioni massime", "non modificare Sober"};
     static const char* en[5] = {"automatic", "max quality", "balanced", "max performance", "leave Sober alone"};
-    return (g_it ? it : en)[p < 0 || p > 4 ? 0 : p];
+    p = p < 0 || p > 4 ? 0 : p;
+    return TR(it[p], en[p]);
 }
 static int g_tier = 2;   // the profile that fits this PC (found once OpenGL runs)
 static std::string g_gpuName = "?";
@@ -1766,7 +1801,7 @@ static void EnsureLayer() {
         "    \"type\": \"GLOBAL\",\n"
         "    \"library_path\": \"" + so + "\",\n"
         "    \"api_version\": \"1.3.0\",\n"
-        "    \"implementation_version\": \"10\",\n"
+        "    \"implementation_version\": \"11\",\n"
         "    \"description\": \"SecretBlox motion blur for Roblox (Sober)\",\n"
         "    \"functions\": {\"vkNegotiateLoaderLayerInterfaceVersion\": \"vkNegotiateLoaderLayerInterfaceVersion\"},\n"
         "    \"disable_environment\": {\"SECRETBLOX_DISABLE\": \"1\"}\n"
@@ -2153,7 +2188,7 @@ int main(int argc, char** argv) {
         }
         if (a == "--language" && i + 1 < argc) {
             std::string l = argv[i + 1];
-            g_language = l == "it" || l == "en" ? l : "auto";
+            g_language = LangFromCode(l) ? kLangCodes[LangFromCode(l)] : "auto";
             SaveConfig();
             PickLanguage();
             printf(TR("Lingua: %s.\n", "Language: %s.\n"), g_language.c_str());
@@ -2190,7 +2225,7 @@ int main(int argc, char** argv) {
                       "  secretblox --profile auto|max|balanced|performance|none\n"
                       "  secretblox --restore     rimette le FastFlag originali di Sober\n"
                       "  secretblox --mode vulkan|overlay   vulkan = dentro Sober (consigliato)\n"
-                      "  secretblox --language auto|it|en\n"
+                      "  secretblox --language auto|it|en|ro|es|es-MX|pt|pt-BR|fr|fr-CA\n"
                       "  secretblox --set nome=valore   altre opzioni di ottimizzazione (vedi config.ini)\n"
                       "  secretblox --update      scarica e installa la nuova versione\n"
                       "  secretblox --status      cosa sta facendo\n"
@@ -2202,7 +2237,7 @@ int main(int argc, char** argv) {
                       "  secretblox --profile auto|max|balanced|performance|none\n"
                       "  secretblox --restore     puts Sober's original FastFlags back\n"
                       "  secretblox --mode vulkan|overlay   vulkan = inside Sober (recommended)\n"
-                      "  secretblox --language auto|it|en\n"
+                      "  secretblox --language auto|it|en|ro|es|es-MX|pt|pt-BR|fr|fr-CA\n"
                       "  secretblox --set name=value   more optimization options (see config.ini)\n"
                       "  secretblox --update      downloads and installs the new version\n"
                       "  secretblox --status      what it is doing\n"
@@ -2227,7 +2262,7 @@ int main(int argc, char** argv) {
     GDBusNodeInfo* node = g_dbus_node_info_new_for_xml(kIntro, nullptr);
     g_dbus_connection_register_object(g_bus, "/", node->interfaces[0], &kVt, nullptr, nullptr, nullptr);
 
-    Log("mode: %s, language: %s", g_mode.c_str(), g_it ? "it" : "en");
+    Log("mode: %s, language: %s", g_mode.c_str(), kLangCodes[g_lang]);
     EnsureLayer();
 
     // Wayland + OpenGL: needed for the overlay mode, and used in both modes to recognise the graphics card
