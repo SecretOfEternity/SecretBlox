@@ -87,6 +87,6 @@ jobs:
           ls -la dist
           gh release delete latest --cleanup-tag --yes -R "$GITHUB_REPOSITORY" || true
           gh release create latest -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
-            --title "SecretBlox" \
+            --title "SecretBlox 1.8 alpha" \
             --notes "Download the file for your system: SecretBlox-Setup.exe (Windows), SecretBlox-Mac.zip (Mac), SecretBlox-Linux.zip (Linux, Sober). Instructions are on the main page. / Scarica il file per il tuo sistema; le istruzioni sono nella pagina principale." \
             dist/SecretBlox-Setup.exe dist/SecretBlox-Mac.zip dist/SecretBlox-Linux.zip

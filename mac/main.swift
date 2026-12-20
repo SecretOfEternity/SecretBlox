@@ -400,7 +400,7 @@ vertex VOut vsMain(uint vid [[vertex_id]]) {
     return o;
 }
 
-struct Uniforms { float amount; float maxLen; float2 size; };
+struct Uniforms { float amount; float maxLen; float2 size; float fade; };
 
 // How well colour c at uv matches where the motion says it came from in the previous frame (1 = it followed)
 static float Follows(texture2d<float> prev, sampler s, float3 c, float2 uv, float2 back) {
@@ -428,7 +428,7 @@ fragment float4 fsMain(VOut in [[stage_in]],
         float2 q = in.uv - dir * (0.5 * float(k));
         mask = max(mask, length(cur.sample(s, q).rgb - prev.sample(s, q).rgb));
     }
-    float a = smoothstep(0.015, 0.06, mask) * smoothstep(0.75, 2.5, len);
+    float a = smoothstep(0.015, 0.06, mask) * smoothstep(0.75, 2.5, len) * u.fade;
     if (a <= 0.001) return float4(0);
     float3 c0 = cur.sample(s, in.uv).rgb;
     float2 back = vf / u.size, px = 1.0 / u.size;
@@ -460,6 +460,7 @@ struct Uniforms {
     var amount: Float
     var maxLen: Float
     var size: SIMD2<Float>
+    var fade: Float
 }
 
 // MARK: - Renderer (used only on the capture queue)
@@ -495,6 +496,9 @@ final class Renderer {
     // between them (a 1/120 s "shutter" at 100%), so the blur looks the same at any frame rate.
     var lastT: CFTimeInterval = 0
     var dtAvg: Double = 1.0 / 120
+    // The blur is drawn over the game one picture late: at a low frame rate that gap gets big and a moving scene shows
+    // a second, shifted copy (a "mirror" look), so below about 50 FPS the blur fades and below 30 it is off.
+    var fade: Float = 1
     var testTarget: MTLTexture?   // self test: draw here instead of on screen
     var frames = 0
     var lastReport = Date()
@@ -637,9 +641,11 @@ final class Renderer {
                 re.setFragmentTexture(colorPrev, index: 1)
                 re.setFragmentTexture(mvB, index: 2)
                 let scale = Float(max(w, h)) / 1920.0
+                let slow = Float(min(max((1.0 / dtAvg - 30.0) / 20.0, 0.0), 1.0))
+                fade += (slow * slow * (3 - 2 * slow) - fade) * 0.15
                 var u = Uniforms(amount: Float(amountPct) / 100.0 * Float(min(max((1.0 / 120) / dtAvg, 0.3), 2.0)),
                                  maxLen: 64.0 * max(scale, 0.5),
-                                 size: SIMD2<Float>(Float(w), Float(h)))
+                                 size: SIMD2<Float>(Float(w), Float(h)), fade: testTarget == nil ? fade : 1)
                 re.setFragmentBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 0)
                 re.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
                 re.endEncoding()
@@ -747,7 +753,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, SCStre
     }
 
     func applicationDidFinishLaunching(_ note: Notification) {
-        log("SecretBlox 1.7 started (macOS \(ProcessInfo.processInfo.operatingSystemVersionString))")
+        log("SecretBlox 1.8 alpha started (macOS \(ProcessInfo.processInfo.operatingSystemVersionString))")
         renderer = Renderer()
         if renderer == nil { statusText = T("Errore: Metal non disponibile", "Error: Metal not available") }
 
@@ -761,7 +767,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, SCStre
             let img = (NSApp.applicationIconImage.copy() as? NSImage) ?? NSImage()
             img.size = NSSize(width: 18, height: 18)
             button.image = img
-            button.toolTip = "SecretBlox"
+            button.toolTip = "SecretBlox (alpha)"
         }
         menu.delegate = self
         statusItem.menu = menu
@@ -798,7 +804,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, SCStre
 
     func buildMenu() {
         menu.removeAllItems()
-        let title = item("SecretBlox", nil, bold: true)
+        let title = item("SecretBlox 1.8 alpha", nil, bold: true)
         title.isEnabled = false
         menu.addItem(title)
         let st = item(statusText, nil)

@@ -2,7 +2,9 @@
   <img src="docs/icon.png" width="160" alt="SecretBlox">
 </p>
 
-<h1 align="center">SecretBlox</h1>
+<h1 align="center">SecretBlox <sup>alpha</sup></h1>
+
+<p align="center"><b>Alpha (1.8):</b> it works, but it is still being tested and can show glitches. On Windows and Mac, on low-end PCs (games under about 50 FPS), the blur turns itself down, because it is drawn one picture late and would show a second, shifted copy of the scene.</p>
 
 <p align="center">
   Real motion blur for Roblox and automatic optimization, for Windows, Mac and Linux.<br>

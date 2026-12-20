@@ -257,7 +257,8 @@ cbuffer C : register(b0) {
     float seed;       // changes every frame (noise for the blur samples)
     float level;      // size factor of this level against the 1/4-size motion field (1, 2, 4, 8)
     float fade;       // 1, or less while the blur cannot keep up with the game (a late blur would not match it)
-    float2 pad;
+    float maxN;       // most samples along a trail (fewer on a PC that struggles)
+    float pad;
 };
 
 float4 VS(uint id : SV_VertexID) : SV_Position {
@@ -772,7 +773,7 @@ float4 Composite(float4 pos : SV_Position) : SV_Target {
     f = max(f, Follows(c0, uv, back - float2(0, inv.y)));
     a *= f;
     if (a < 0.004) return float4(0, 0, 0, 0);
-    int n = clamp((int)ceil(len * 0.4), 6, 24);   // jittered per pixel: 24 samples look smooth even on long streaks
+    int n = clamp((int)ceil(len * 0.4), 6, (int)maxN);   // jittered per pixel: 24 samples look smooth even on long streaks
     float jit = IGN(pos.xy + seed);
     float3 acc = float3(0, 0, 0);
     float wsum = 0;
@@ -810,7 +811,7 @@ static const char* kPsNames[PS_COUNT] = {"LumaFromColor", "LumaDown",     "LumaS
                                          "GlobalPick",    "GlobalFit",    "MotionCoarse", "MotionRefine", "MotionFine",
                                          "Median",        "Smooth",       "Steady",     "Dilate",    "Composite"};
 
-struct Params { float srcW, srcH, dstW, dstH, amount, maxLen, lambda, seed, level, fade, pad[2]; };
+struct Params { float srcW, srcH, dstW, dstH, amount, maxLen, lambda, seed, level, fade, maxN, pad; };
 
 // Adapting to the game, frame by frame:
 // - the trail follows the camera's speed, not the frame rate: the motion between two pictures is scaled to the time
@@ -818,7 +819,12 @@ struct Params { float srcW, srcH, dstW, dstH, amount, maxLen, lambda, seed, leve
 //   long and smeary when the game slows down or a picture is skipped;
 // - when the GPU is so busy with the game that the blur comes out late, it fades out instead of drawing pictures that
 //   no longer match the game underneath (that looks like a glitch), and comes back as soon as it keeps up.
+// - the blur is drawn over the game one picture late (it is made from the picture Windows hands over): at a low frame
+//   rate that gap gets big and a moving scene shows a second, shifted copy (a "mirror" look), so below about 50 FPS the
+//   blur fades and below 30 it is off; a PC that struggles also gets a lighter blur (fewer samples).
 static float g_amountScale = 1.0f, g_fade = 1.0f;
+static int g_maxSamples = 24;
+static int g_fadeReason;   // why the blur is reduced: 0 not, 1 the game's frame rate is low, 2 the GPU is too busy
 
 struct Gpu {
     HMONITOR monitor = nullptr;
@@ -848,6 +854,7 @@ struct Gpu {
     unsigned repeats = 0;             // repeated pictures skipped
     LONGLONG lastPicture = 0;         // when the last processed picture was shown on the desktop (QPC)
     double dtAvg = 1.0 / 120, spanAvg = 0;   // time between pictures, GPU time of the blur (smoothed, seconds)
+    double lagAvg = 0;                // from the picture reaching the desktop to the blur being handed to Windows
     Tex gmv[2];                       // ... each zone's best shift and how sure it is (this frame's, the last one's)
     Tex motion[LEVELS], med, smooth;  // motion at each level, cleaned, smoothed
     Tex fin[2];                       // steadied over time: this frame's and the previous one's
@@ -919,6 +926,7 @@ static void FreeGpu() {
     g.havePrev = false;
     g.lastPicture = 0;
     g.spanAvg = 0;
+    g.lagAvg = 0;
     g_fade = 1.0f;
 }
 
@@ -1155,7 +1163,7 @@ static void Pass(ID3D11RenderTargetView* rtv, int dw, int dh, int ps, ID3D11Shad
                  ID3D11ShaderResourceView* b, ID3D11ShaderResourceView* c, int sw, int sh,
                  ID3D11ShaderResourceView* d = nullptr, float level = 1) {
     Params p = {(float)sw, (float)sh, (float)dw, (float)dh, g_amountPct / 100.0f * g_amountScale, (float)g_maxBlurPx, 0.004f,
-                (float)(g.frameNo % 64) * 7.31f, level, g_fade, {0, 0}};
+                (float)(g.frameNo % 64) * 7.31f, level, g_fade, (float)g_maxSamples, 0};
     g.ctx->UpdateSubresource(g.cb, 0, nullptr, &p, 0, 0);
     ID3D11ShaderResourceView* none[4] = {};
     g.ctx->PSSetShaderResources(0, 4, none);   // a picture drawn into must not be bound for reading
@@ -1388,10 +1396,15 @@ static bool Step(UINT timeoutMs) {
     }
     g.lastPicture = shownAt;
     g_amountScale = (float)Clamp((1.0 / 120) / g.dtAvg, 0.3, 2.0);
-    double late = (g.spanAvg - 0.35 * g.dtAvg) / (0.9 * g.dtAvg);   // 0 = on time ... 1 = a frame or more behind
-    late = Clamp(late, 0.0, 1.0);
-    float fadeTarget = (float)(1.0 - late * late * (3 - 2 * late));
-    g_fade += (fadeTarget - g_fade) * 0.15f;
+    // late: 0 = the blur is ready well before the game's next picture ... 1 = it comes a picture or more too late
+    double late = Clamp((g.lagAvg + g.spanAvg - 0.5 * g.dtAvg) / (0.75 * g.dtAvg), 0.0, 1.0);
+    double slow = Clamp((1.0 / g.dtAvg - 30.0) / 20.0, 0.0, 1.0);   // 0 at 30 FPS or less ... 1 at 50 FPS or more
+    double keep = (1.0 - late * late * (3 - 2 * late)) * (slow * slow * (3 - 2 * slow));
+    g_fade += ((float)keep - g_fade) * 0.15f;
+    g_fadeReason = g_fade > 0.9f ? 0 : slow < 1.0 ? 1 : 2;
+    // the GPU takes long for the blur: fewer samples along each trail (with some margin, so it does not flip back and forth)
+    if (g.spanAvg > 0.3 * g.dtAvg) g_maxSamples = 12;
+    else if (g.spanAvg < 0.15 * g.dtAvg) g_maxSamples = 24;
 
     ID3D11Texture2D* back = nullptr;
     if (FAILED(g.swap->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&back))) return false;
@@ -1426,6 +1439,10 @@ static bool Step(UINT timeoutMs) {
     back->Release();
     HRESULT ph = g.swap->Present(0, 0);
     if (FAILED(ph)) { Log("Present failed 0x%08lx", (unsigned long)ph); return false; }
+    LARGE_INTEGER handed;
+    QueryPerformanceCounter(&handed);
+    if (shownAt > 0 && handed.QuadPart > shownAt)
+        g.lagAvg += (Clamp((handed.QuadPart - shownAt) / (double)g_freq.QuadPart, 0.0, 0.2) - g.lagAvg) * 0.2;
 
     ID3D11ShaderResourceView* none[4] = {};
     g.ctx->PSSetShaderResources(0, 4, none);
@@ -1442,8 +1459,9 @@ static bool Step(UINT timeoutMs) {
     if (now.QuadPart - since > g_freq.QuadPart * 10) {
         double secs = (now.QuadPart - since) / (double)g_freq.QuadPart;
         Log("running: %.0f frames per second (%.0f repeated pictures skipped), GPU %.2f ms per frame, game %.0f FPS, "
-            "trail x%.2f, blur shown %.0f%%", frames / secs, g.repeats / secs, g.gpuN ? g.gpuMs / g.gpuN : 0.0,
-            1.0 / g.dtAvg, g_amountScale, g_fade * 100.0);
+            "trail x%.2f, blur shown %.0f%%, delay %.1f ms, samples %d", frames / secs, g.repeats / secs,
+            g.gpuN ? g.gpuMs / g.gpuN : 0.0, 1.0 / g.dtAvg, g_amountScale, g_fade * 100.0, g.lagAvg * 1000.0,
+            g_maxSamples);
         frames = 0;
         since = now.QuadPart;
         g.repeats = 0;
@@ -1850,7 +1868,15 @@ static void UpdateBlurState() {
     if (!g_settings) return;
     WCHAR t[320];
     switch (g_blurState) {
-        case BS_ACTIVE: swprintf_s(t, TR(L"Stato: attivo su %s", L"Status: active on %s"), g_gameName[0] ? g_gameName : L"Roblox"); break;
+        case BS_ACTIVE:
+            if (g_fadeReason == 1)
+                swprintf_s(t, TR(L"Stato: attivo su %s, ridotto: il gioco va sotto i 50 FPS",
+                                 L"Status: active on %s, reduced: the game runs under 50 FPS"), g_gameName[0] ? g_gameName : L"Roblox");
+            else if (g_fadeReason == 2)
+                swprintf_s(t, TR(L"Stato: attivo su %s, ridotto: la scheda video non sta al passo",
+                                 L"Status: active on %s, reduced: the graphics card cannot keep up"), g_gameName[0] ? g_gameName : L"Roblox");
+            else swprintf_s(t, TR(L"Stato: attivo su %s", L"Status: active on %s"), g_gameName[0] ? g_gameName : L"Roblox");
+            break;
         case BS_OFF: wcscpy_s(t, TR(L"Stato: spento (Ctrl+Alt+B per riaccenderlo)", L"Status: off (Ctrl+Alt+B turns it back on)")); break;
         case BS_NO_EXCLUDE:
             wcscpy_s(t, TR(L"Stato: non disponibile, serve Windows 10 versione 2004 o più recente",
@@ -2038,7 +2064,7 @@ static void ShowSettings() {
     RECT r = {0, 0, Sc(W), Sc(H)};
     AdjustWindowRectExForDpi(&r, style, FALSE, 0, g_dpi);
     g_settingsSize = SIZE{r.right - r.left, r.bottom - r.top};
-    g_settings = CreateWindowExW(0, L"SecretBloxSettings", L"SecretBlox", style, CW_USEDEFAULT, CW_USEDEFAULT,
+    g_settings = CreateWindowExW(0, L"SecretBloxSettings", L"SecretBlox (alpha)", style, CW_USEDEFAULT, CW_USEDEFAULT,
                                  r.right - r.left, r.bottom - r.top, nullptr, nullptr, g_inst, nullptr);
     if (!g_settings) return;
     int top = MulDiv(W, 150, 640) + 10;   // under the banner (scaled to the window's width)   // under the banner (640 x 150 picture)
@@ -2101,7 +2127,7 @@ static void ShowSettings() {
     SendMessageW(lang, CB_ADDSTRING, 0, (LPARAM)L"Italiano");
     SendMessageW(lang, CB_ADDSTRING, 0, (LPARAM)L"English");
     SendMessageW(lang, CB_SETCURSEL, g_language, 0);
-    Ctl(L"STATIC", TR(L"SecretBlox 1.7  ·  resta attivo vicino all'orologio", L"SecretBlox 1.7  ·  stays active next to the clock"),
+    Ctl(L"STATIC", TR(L"SecretBlox 1.8 alpha  ·  resta attivo vicino all'orologio", L"SecretBlox 1.8 alpha  ·  stays active next to the clock"),
         SS_LEFT, 12, y3 + 70, 380, 20, 0);
     Ctl(L"BUTTON", TR(L"Chiudi", L"Close"), WS_TABSTOP, 448, y3 + 64, 100, 28, IDC_CLOSE);
     UpdateStatus();
@@ -2120,7 +2146,7 @@ static bool g_quit;
 static UINT g_taskbarCreated;
 
 static void UpdateTray() {
-    swprintf_s(g_tray.szTip, L"SecretBlox: motion blur %s", g_enabled ? TR(L"attivo", L"on") : TR(L"spento", L"off"));
+    swprintf_s(g_tray.szTip, L"SecretBlox alpha: motion blur %s", g_enabled ? TR(L"attivo", L"on") : TR(L"spento", L"off"));
     Shell_NotifyIconW(NIM_MODIFY, &g_tray);
     if (g_settings) CheckDlgButton(g_settings, IDC_BLUR, g_enabled ? BST_CHECKED : BST_UNCHECKED);
 }
@@ -2255,7 +2281,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
     QueryPerformanceFrequency(&g_freq);
     LoadSettings();
     ApplyAutostart();
-    Log("SecretBlox 1.7 start: blur_amount=%d profile=%d first_run=%d", g_amountPct, g_profile, (int)g_firstRun);
+    Log("SecretBlox 1.8 alpha start: blur_amount=%d profile=%d first_run=%d", g_amountPct, g_profile, (int)g_firstRun);
     RetireGameMotionBlur();
     DetectHardware();
 
