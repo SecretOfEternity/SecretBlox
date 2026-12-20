@@ -56,7 +56,7 @@
 #include "proto/xdg-shell-client.h"
 #include "pwcap.h"
 
-#define VERSION "1.4"
+#define VERSION "1.5"
 #define BUS_NAME "io.github.secretblox"
 
 // ---------------------------------------------------------------- settings, log
@@ -664,20 +664,30 @@ R"(void main() {
         }
     outColor = vec4(s / wsum);
 })",
-// 3 Global: one pixel per candidate shift in -12..12 at 1/8 size: the mean difference over the whole picture
+// 3 Global: for each candidate shift in -12..12 at 1/8 size, the difference over the whole picture, in 8 slices of
+// rows side by side (25 x 8 wide) so the GPU works on them in parallel
 R"(void main() {
-    ivec2 d = ivec2(gl_FragCoord.xy) - ivec2(12);
+    ivec2 p = ivec2(gl_FragCoord.xy);
+    int k = p.x / 25;
+    ivec2 d = ivec2(p.x - k * 25, p.y) - ivec2(12);
     ivec2 sz = ivec2(srcSize);
     int st = max(1, int(ceil(sqrt(float(sz.x * sz.y) / 8000.0))));
     float s = 0.0, n = 0.0;
-    for (int y = max(0, d.y); y < min(sz.y, sz.y + d.y); y += st)
+    for (int y = max(0, d.y) + k * st; y < min(sz.y, sz.y + d.y); y += 8 * st)
         for (int x = max(0, d.x); x < min(sz.x, sz.x + d.x); x += st) {
             s += abs(texelFetch(t0, ivec2(x, y), 0).r - texelFetch(t1, ivec2(x, y) - d, 0).r);
             n += 1.0;
         }
-    outColor = vec4(n > 0.0 ? s / n : 0.0);
+    outColor = vec4(s, n, 0.0, 0.0);
 })",
-// 4 GlobalPick: the best shift (sub-pixel) and how sure it is; t1 = the previous frame's result
+// 4 GlobalSum: the slices added up, the mean difference per shift
+R"(void main() {
+    ivec2 p = ivec2(gl_FragCoord.xy);
+    vec2 t = vec2(0.0);
+    for (int k = 0; k < 8; k++) t += texelFetch(t0, ivec2(p.x + 25 * k, p.y), 0).xy;
+    outColor = vec4(t.y > 0.0 ? t.x / t.y : 0.0);
+})",
+// 5 GlobalPick: the best shift (sub-pixel) and how sure it is; t1 = the previous frame's result
 R"(float G(ivec2 i) { return texelFetch(t0, i, 0).r; }
 void main() {
     float b = 1e9;
@@ -715,7 +725,7 @@ void main() {
     float cx = mx > 1e-5 ? (mx - b0) / mx : 0.0, cy = my > 1e-5 ? (my - b0) / my : 0.0;
     outColor = vec4(vec2(bi - 12) + sub, clamp(min(cx, cy) * 2.5, 0.0, 1.0), 0.0);
 })",
-// 5 MotionCoarse: around the camera's overall motion (t2), costs grow with the distance from it
+// 6 MotionCoarse: around the camera's overall motion (t2), costs grow with the distance from it
 R"(void main() {
     ivec2 p = ivec2(gl_FragCoord.xy);
     float c[25];
@@ -736,7 +746,7 @@ R"(void main() {
     if (st < best) bd = tc;
     outColor = vec4(vec2(bd), g.xy * 8.0 * g.z);
 })",
-// 6 MotionRefine
+// 7 MotionRefine
 R"(void main() {
     ivec2 p = ivec2(gl_FragCoord.xy);
     ivec2 pred = Predicted(p);
@@ -766,7 +776,7 @@ R"(void main() {
     if (zero <= best + tie) bd = ivec2(0);
     outColor = vec4(vec2(bd), gfull);
 })",
-// 7 MotionFine (see the Vulkan version, shaders/fine.comp, for the reasoning)
+// 8 MotionFine (see the Vulkan version, shaders/fine.comp, for the reasoning)
 R"(void main() {
     ivec2 p = ivec2(gl_FragCoord.xy);
     ivec2 pred = Predicted(p);
@@ -818,7 +828,7 @@ R"(void main() {
     if (dyn > 1e-4) sub.y = clamp(0.5 * (ym - yp) / dyn, -0.5, 0.5);
     outColor = vec4(vec2(bd) + sub, 1.0, 0.0);
 })",
-// 8 Median
+// 9 Median
 R"(vec2 Med3(vec2 a, vec2 b, vec2 c) { return max(min(a, b), min(max(a, b), c)); }
 vec4 LoadM4(ivec2 p) { return texelFetch(t0, clamp(p, ivec2(0), ivec2(srcSize) - 1), 0); }
 void main() {
@@ -849,7 +859,7 @@ void main() {
     }
     outColor = vec4(xs[n / 2], ys[n / 2], 0.0, 0.0);
 })",
-// 9 Smooth
+// 10 Smooth
 R"(void main() {
     ivec2 p = ivec2(gl_FragCoord.xy);
     vec2 vc = LoadM(p), acc = vec2(0.0);
@@ -865,13 +875,13 @@ R"(void main() {
     }
     outColor = vec4(acc / wsum * smoothstep(0.3, 0.6, wsum / wall), 0.0, 0.0);   // a lone, disagreeing vector shrinks
 })",
-// 10 Steady
+// 11 Steady
 R"(void main() {
     ivec2 p = ivec2(gl_FragCoord.xy);
     vec2 v = LoadM(p), vp = texelFetch(t1, p, 0).xy, dv = v - vp;
     outColor = vec4(dot(dv, dv) < 4.0 ? mix(vp, v, 0.6) : v, 0.0, 0.0);
 })",
-// 11 Dilate
+// 12 Dilate
 R"(void main() {
     ivec2 p = ivec2(gl_FragCoord.xy);
     vec2 best = LoadM(p);
@@ -883,7 +893,7 @@ R"(void main() {
     }
     outColor = vec4(best, 0.0, 0.0);
 })",
-// 12 Composite: t0 this frame, t1 previous frame, t2 motion. Drawn into the window's rectangle of the overlay
+// 13 Composite: t0 this frame, t1 previous frame, t2 motion. Drawn into the window's rectangle of the overlay
 // (vpOrigin: its corner in framebuffer pixels, dstSize: its size); premultiplied; only where the picture moves, and only
 // pixels that really followed the motion (rain, particles and effects that move on their own stay sharp).
 R"(float IGN(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
@@ -917,7 +927,7 @@ void main() {
     f = max(f, Follows(c0, uv, back - vec2(0, px.y)));
     a *= f;
     if (a < 0.004) { outColor = vec4(0.0); return; }
-    int n = clamp(int(ceil(len * 0.6)), 6, 40);
+    int n = clamp(int(ceil(len * 0.4)), 6, 24);   // jittered per pixel: 24 samples look smooth
     float jit = IGN(gl_FragCoord.xy + seed);
     vec3 acc = vec3(0.0);
     float wsum = 0.0;
@@ -934,19 +944,21 @@ void main() {
     outColor = vec4(acc / wsum * a, a);
 })",
 };
-enum { P_LUMA_COLOR, P_LUMA_DOWN, P_LUMA_SOFT, P_GLOBAL, P_GLOBAL_PICK, P_COARSE, P_REFINE, P_FINE, P_MEDIAN, P_SMOOTH,
+enum { P_LUMA_COLOR, P_LUMA_DOWN, P_LUMA_SOFT, P_GLOBAL, P_GLOBAL_SUM, P_GLOBAL_PICK, P_COARSE, P_REFINE, P_FINE, P_MEDIAN, P_SMOOTH,
        P_STEADY, P_DILATE, P_COMPOSITE, P_COUNT };
 
 // ---------------------------------------------------------------- GPU processing
 
 struct Tex { GLuint t = 0; int w = 0, h = 0; };
 #define LEVELS 4
+static_assert(sizeof(kFs) / sizeof(kFs[0]) == P_COUNT, "one fragment shader per pass");
+
 struct Gpu {
     bool ready = false;
     GLuint prog[P_COUNT] = {}, vao = 0, fbo = 0;
     int w = 0, h = 0;   // frame size
     Tex frame[2];       // this frame and the previous one (swapped)
-    Tex luma[2][LEVELS], motion[LEVELS], med, smooth, fin[2], dil, soft[2], glob, gmv[2];
+    Tex luma[2][LEVELS], motion[LEVELS], med, smooth, fin[2], dil, soft[2], globSlices, glob, gmv[2];
     int cur = 0, lumaIdx = 0, finIdx = 0;
     bool havePrev = false;
     unsigned frameNo = 0;
@@ -1025,6 +1037,7 @@ static void SetupSize(int w, int h) {
     for (Tex* t : {&g.med, &g.smooth, &g.fin[0], &g.fin[1], &g.dil}) MakeTex(*t, mw, mh, GL_RG16F, GL_RG, GL_HALF_FLOAT);
     for (Tex* t : {&g.soft[0], &g.soft[1]}) MakeTex(*t, g.luma[0][1].w, g.luma[0][1].h, GL_R16F, GL_RED, GL_HALF_FLOAT);
     MakeTex(g.glob, 25, 25, GL_R32F, GL_RED, GL_FLOAT);
+    MakeTex(g.globSlices, 25 * 8, 25, GL_RG32F, GL_RG, GL_FLOAT);
     for (Tex* t : {&g.gmv[0], &g.gmv[1]}) MakeTex(*t, 1, 1, GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT);
     std::vector<uint16_t> zero((size_t)mw * mh * 2, 0);
     for (Tex* t : {&g.fin[0], &g.fin[1]}) {
@@ -1173,7 +1186,8 @@ static void OnFrame(void*, const uint8_t* data, int w, int h, int stride, int bg
     if (g.havePrev) {
         Tex* last = &g.fin[1 - g.finIdx];
         // the camera's overall motion first: it guides the search, so repetitive textures do not tear into blocks
-        Pass(g.glob, P_GLOBAL, &g.soft[L], &g.soft[P]);
+        Pass(g.globSlices, P_GLOBAL, &g.soft[L], &g.soft[P]);
+        Pass(g.glob, P_GLOBAL_SUM, &g.globSlices);
         Pass(g.gmv[g.finIdx], P_GLOBAL_PICK, &g.glob, &g.gmv[1 - g.finIdx]);
         Pass(g.motion[LEVELS - 1], P_COARSE, &g.luma[L][LEVELS - 1], &g.luma[P][LEVELS - 1], &g.gmv[g.finIdx], last,
              (float)(1 << (LEVELS - 1)));
@@ -1597,7 +1611,7 @@ static void EnsureLayer() {
         "    \"type\": \"GLOBAL\",\n"
         "    \"library_path\": \"" + so + "\",\n"
         "    \"api_version\": \"1.3.0\",\n"
-        "    \"implementation_version\": \"4\",\n"
+        "    \"implementation_version\": \"5\",\n"
         "    \"description\": \"SecretBlox motion blur for Roblox (Sober)\",\n"
         "    \"functions\": {\"vkNegotiateLoaderLayerInterfaceVersion\": \"vkNegotiateLoaderLayerInterfaceVersion\"},\n"
         "    \"disable_environment\": {\"SECRETBLOX_DISABLE\": \"1\"}\n"

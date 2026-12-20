@@ -106,22 +106,33 @@ kernel void softLuma(texture2d<float, access::read> src [[texture(0)]],
     dst.write(float4(s / wsum, 0, 0, 1), gid);
 }
 
-// Step 2: one thread per candidate shift (dx, dy) in -12..12 at 1/8 size: the mean difference over the whole picture.
+// Step 2: for each candidate shift (dx, dy) in -12..12 at 1/8 size, the difference over the whole picture, in 8 slices
+// of rows side by side (25 x 8 wide) so the GPU works on them in parallel; globalSum adds them up.
 kernel void globalSad(texture2d<float, access::read> cur [[texture(0)]],
                       texture2d<float, access::read> prev [[texture(1)]],
                       texture2d<float, access::write> dst [[texture(2)]],
                       uint2 gid [[thread_position_in_grid]]) {
-    if (gid.x >= 25 || gid.y >= 25) return;
-    int2 d = int2(gid) - 12;
+    if (gid.x >= 25 * 8 || gid.y >= 25) return;
+    int k = int(gid.x) / 25;
+    int2 d = int2(int(gid.x) - k * 25, int(gid.y)) - 12;
     int2 sz = int2(cur.get_width(), cur.get_height());
     int st = max(1, int(ceil(sqrt(float(sz.x * sz.y) / 8000.0))));
     float s = 0, n = 0;
-    for (int y = max(0, d.y); y < min(sz.y, sz.y + d.y); y += st)
+    for (int y = max(0, d.y) + k * st; y < min(sz.y, sz.y + d.y); y += 8 * st)
         for (int x = max(0, d.x); x < min(sz.x, sz.x + d.x); x += st) {
             s += abs(cur.read(uint2(x, y)).r - prev.read(uint2(int2(x, y) - d)).r);
             n += 1;
         }
-    dst.write(float4(n > 0 ? s / n : 0, 0, 0, 1), gid);
+    dst.write(float4(s, n, 0, 0), gid);
+}
+
+kernel void globalSum(texture2d<float, access::read> slices [[texture(0)]],
+                      texture2d<float, access::write> dst [[texture(1)]],
+                      uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= 25 || gid.y >= 25) return;
+    float2 t = float2(0);
+    for (uint k = 0; k < 8; k++) t += slices.read(uint2(gid.x + 25 * k, gid.y)).xy;
+    dst.write(float4(t.y > 0 ? t.x / t.y : 0, 0, 0, 1), gid);
 }
 
 // Step 3: the best shift (sub-pixel) and how sure it is (z). Ties go to the shift closest to last frame's (gprev).
@@ -400,6 +411,7 @@ final class Renderer {
     let psoSmooth: MTLComputePipelineState
     let psoSoft: MTLComputePipelineState
     let psoGSad: MTLComputePipelineState
+    let psoGSum: MTLComputePipelineState
     let psoGPick: MTLComputePipelineState
     let psoDraw: MTLRenderPipelineState
     var lumaCur: MTLTexture?
@@ -410,6 +422,7 @@ final class Renderer {
     var softCur: MTLTexture?    // 1/8-size smoothed luma for the camera's overall motion (swapped like the luma)
     var softPrev: MTLTexture?
     var glob: MTLTexture?       // how well each of 25 x 25 overall shifts matches
+    var globSlices: MTLTexture? // ... in 8 slices of rows (sum, count)
     var gmvA: MTLTexture?       // the camera's motion: last frame's, this frame's
     var gmvB: MTLTexture?
     var colorPrev: MTLTexture?
@@ -431,6 +444,7 @@ final class Renderer {
             psoSmooth = try dev.makeComputePipelineState(function: lib.makeFunction(name: "smoothMV")!)
             psoSoft = try dev.makeComputePipelineState(function: lib.makeFunction(name: "softLuma")!)
             psoGSad = try dev.makeComputePipelineState(function: lib.makeFunction(name: "globalSad")!)
+            psoGSum = try dev.makeComputePipelineState(function: lib.makeFunction(name: "globalSum")!)
             psoGPick = try dev.makeComputePipelineState(function: lib.makeFunction(name: "globalPick")!)
             let rd = MTLRenderPipelineDescriptor()
             rd.vertexFunction = lib.makeFunction(name: "vsMain")
@@ -478,6 +492,7 @@ final class Renderer {
         softCur = makeTex(.r16Float, (lw + 1) / 2, (lh + 1) / 2)
         softPrev = makeTex(.r16Float, (lw + 1) / 2, (lh + 1) / 2)
         glob = makeTex(.r32Float, 25, 25)
+        globSlices = makeTex(.rg32Float, 25 * 8, 25)
         gmvA = makeZeroPixel()
         gmvB = makeZeroPixel()
         hasPrev = false
@@ -500,7 +515,7 @@ final class Renderer {
               let cvt = cvTex, let cur = CVMetalTextureGetTexture(cvt) else { return }
         ensure(w, h)
         guard let lumaCur = lumaCur, let lumaPrev = lumaPrev, let mvRaw = mvRaw, let mvA = mvA, let mvB = mvB,
-              let softCur = softCur, let softPrev = softPrev, let glob = glob, let gmvA = gmvA, let gmvB = gmvB,
+              let softCur = softCur, let softPrev = softPrev, let glob = glob, let globSlices = globSlices, let gmvA = gmvA, let gmvB = gmvB,
               let colorPrev = colorPrev, let cb = queue.makeCommandBuffer() else { return }
         let size = CGSize(width: w, height: h)
         if layer.device == nil { layer.device = device }
@@ -517,8 +532,11 @@ final class Renderer {
                 // the camera's overall motion first: it guides the search, so repetitive textures do not tear
                 enc.setTexture(softCur, index: 0)
                 enc.setTexture(softPrev, index: 1)
-                enc.setTexture(glob, index: 2)
-                dispatch(enc, psoGSad, 25, 25)
+                enc.setTexture(globSlices, index: 2)
+                dispatch(enc, psoGSad, 25 * 8, 25)
+                enc.setTexture(globSlices, index: 0)
+                enc.setTexture(glob, index: 1)
+                dispatch(enc, psoGSum, 25, 25)
                 enc.setTexture(glob, index: 0)
                 enc.setTexture(gmvA, index: 1)
                 enc.setTexture(gmvB, index: 2)
@@ -659,7 +677,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, SCStre
     }
 
     func applicationDidFinishLaunching(_ note: Notification) {
-        log("SecretBlox 1.4 started (macOS \(ProcessInfo.processInfo.operatingSystemVersionString))")
+        log("SecretBlox 1.5 started (macOS \(ProcessInfo.processInfo.operatingSystemVersionString))")
         renderer = Renderer()
         if renderer == nil { statusText = T("Errore: Metal non disponibile", "Error: Metal not available") }
 

@@ -1,0 +1,9 @@
+layout(set = 0, binding = 4, r32f) uniform writeonly image2D outImg;
+// adds up global's 8 slices: the mean difference for each of the 25 x 25 shifts
+void main() {
+    ivec2 p = Pix();
+    if (Outside(p)) return;
+    vec2 t = vec2(0.0);
+    for (int k = 0; k < 8; k++) t += texelFetch(t0, ivec2(p.x + 25 * k, p.y), 0).xy;
+    imageStore(outImg, p, vec4(t.y > 0.0 ? t.x / t.y : 0.0));
+}

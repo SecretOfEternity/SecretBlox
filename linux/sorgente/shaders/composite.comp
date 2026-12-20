@@ -36,7 +36,7 @@ void main() {
     f = max(f, Follows(orig.rgb, uv, back - vec2(0, px.y)));
     a *= f;
     if (a < 0.004) { imageStore(outImg, p, orig); return; }
-    int n = clamp(int(ceil(len * 0.6)), 6, 40);
+    int n = clamp(int(ceil(len * 0.4)), 6, 24);   // jittered per pixel: 24 samples look smooth
     float jit = IGN(vec2(p) + 0.5 + pc.seed);
     vec3 acc = vec3(0.0);
     float wsum = 0.0;

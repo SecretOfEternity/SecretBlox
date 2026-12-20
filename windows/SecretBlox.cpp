@@ -306,20 +306,40 @@ float LumaSoft(float4 pos : SV_Position) : SV_Target {
     return s / wsum;
 }
 
-// The camera's overall motion, step 1: one pixel per candidate shift (dx, dy) in -12..12 (at 1/8 size, so up to 96 px
-// a frame): the mean difference over the whole picture (t0 this frame, t1 the previous one, both from LumaSoft).
-// Big things (posts, signs, edges) decide it, so fine repeating textures that fool small blocks follow the camera.
-float Global(float4 pos : SV_Position) : SV_Target {
-    int2 d = int2(pos.xy) - 12;
+// The camera's overall motion, step 1: for each candidate shift (dx, dy) in -12..12 (at 1/8 size, so up to 96 px a
+// frame), the difference over the whole picture (t0 this frame, t1 the previous one, both from LumaSoft). Big things
+// (posts, signs, edges) decide it, so fine repeating textures that fool small blocks follow the camera.
+// 8 slices of rows side by side (25 x 8 pixels wide), so the GPU works on them in parallel; GlobalSum adds them up.
+float2 Global(float4 pos : SV_Position) : SV_Target {
+    int2 ip = int2(pos.xy);
+    int k = ip.x / 25;
+    int2 d = int2(ip.x - k * 25, ip.y) - 12;
     int2 sz = int2(srcSize);
     int st = max(1, (int)ceil(sqrt(sz.x * sz.y / 8000.0)));   // big screens: every 2nd/3rd... pixel (it is smooth)
     float s = 0, n = 0;
-    [loop] for (int y = max(0, d.y); y < min(sz.y, sz.y + d.y); y += st)
+    [loop] for (int y = max(0, d.y) + k * st; y < min(sz.y, sz.y + d.y); y += 8 * st)
         [loop] for (int x = max(0, d.x); x < min(sz.x, sz.x + d.x); x += st) {
             s += abs(t0.Load(int3(x, y, 0)).r - t1.Load(int3(int2(x, y) - d, 0)).r);
             n += 1;
         }
-    return n > 0 ? s / n : 0;
+    return float2(s, n);
+}
+
+float GlobalSum(float4 pos : SV_Position) : SV_Target {
+    int2 ip = int2(pos.xy);
+    float2 t = float2(0, 0);
+    [unroll] for (int k = 0; k < 8; k++) t += t0.Load(int3(ip.x + 25 * k, ip.y, 0)).xy;
+    return t.y > 0 ? t.x / t.y : 0;
+}
+
+// 1 if this frame's picture differs at all from the previous one's (t0, t1: 1/32-size grey), else 0. Repeats happen
+// when the screen is redrawn without a new game frame (the game runs slower than the monitor): they are skipped.
+float FrameDiff(float4 pos : SV_Position) : SV_Target {
+    int2 sz = int2(srcSize);
+    [loop] for (int y = 0; y < sz.y; y++)
+        [loop] for (int x = 0; x < sz.x; x++)
+            if (t0.Load(int3(x, y, 0)).r != t1.Load(int3(x, y, 0)).r) return 1;
+    return 0;
 }
 
 // Step 2: the best of the 25 x 25 shifts (t0), sub-pixel, and how sure it is (z: 0 = no clear overall motion).
@@ -683,7 +703,7 @@ float4 Composite(float4 pos : SV_Position) : SV_Target {
     f = max(f, Follows(c0, uv, back - float2(0, inv.y)));
     a *= f;
     if (a < 0.004) return float4(0, 0, 0, 0);
-    int n = clamp((int)ceil(len * 0.6), 6, 40);
+    int n = clamp((int)ceil(len * 0.4), 6, 24);   // jittered per pixel: 24 samples look smooth even on long streaks
     float jit = IGN(pos.xy + seed);
     float3 acc = float3(0, 0, 0);
     float wsum = 0;
@@ -715,11 +735,11 @@ struct Tex {
 
 #define LEVELS 4   // grey pyramid: 1/4, 1/8, 1/16, 1/32 of the screen
 
-enum { PS_LUMA_COLOR, PS_LUMA_DOWN, PS_LUMA_SOFT, PS_GLOBAL, PS_GLOBAL_PICK, PS_COARSE, PS_REFINE, PS_FINE, PS_MEDIAN,
-       PS_SMOOTH, PS_STEADY, PS_DILATE, PS_COMPOSITE, PS_COUNT };
-static const char* kPsNames[PS_COUNT] = {"LumaFromColor", "LumaDown", "LumaSoft", "Global",  "GlobalPick",
-                                         "MotionCoarse",  "MotionRefine", "MotionFine", "Median", "Smooth",
-                                         "Steady",        "Dilate",       "Composite"};
+enum { PS_LUMA_COLOR, PS_LUMA_DOWN, PS_LUMA_SOFT, PS_FRAME_DIFF, PS_GLOBAL, PS_GLOBAL_SUM, PS_GLOBAL_PICK, PS_COARSE,
+       PS_REFINE, PS_FINE, PS_MEDIAN, PS_SMOOTH, PS_STEADY, PS_DILATE, PS_COMPOSITE, PS_COUNT };
+static const char* kPsNames[PS_COUNT] = {"LumaFromColor", "LumaDown",     "LumaSoft",   "FrameDiff", "Global",
+                                         "GlobalSum",     "GlobalPick",   "MotionCoarse", "MotionRefine", "MotionFine",
+                                         "Median",        "Smooth",       "Steady",     "Dilate",    "Composite"};
 
 struct Params { float srcW, srcH, dstW, dstH, amount, maxLen, lambda, seed, level, pad[3]; };
 
@@ -740,7 +760,15 @@ struct Gpu {
     Tex cur, prev;                    // full-size colour: this frame, the previous one
     Tex luma[2][LEVELS];              // grey pyramids, swapped each frame
     Tex soft[2];                      // smoothed 1/8-size grey, for the camera's overall motion (swapped like luma)
+    Tex globSlices;                   // that motion: differences per shift, in 8 slices of rows (sum, count)
     Tex glob;                         // that motion: how well each of 25 x 25 shifts matches
+    Tex diff;                         // 1 if the new picture differs from the last one
+    ID3D11Texture2D* diffRead = nullptr;   // ... read back by the CPU
+    ID3D11Query* tq[4][3] = {};       // GPU timing (disjoint, begin, end), a few frames in flight
+    int tqNext = 0;
+    double gpuMs = 0;
+    int gpuN = 0;
+    unsigned repeats = 0;             // repeated pictures skipped
     Tex gmv[2];                       // that motion: the best shift and how sure it is (this frame's, the last one's)
     Tex motion[LEVELS], med, smooth;  // motion at each level, cleaned, smoothed
     Tex fin[2];                       // steadied over time: this frame's and the previous one's
@@ -789,6 +817,12 @@ static void FreeGpu() {
     FreeTex(g.soft[0]);
     FreeTex(g.soft[1]);
     FreeTex(g.glob);
+    FreeTex(g.globSlices);
+    FreeTex(g.diff);
+    Release(g.diffRead);
+    for (auto& q : g.tq)
+        for (auto& x : q) Release(x);
+    g.tqNext = 0;
     FreeTex(g.gmv[0]);
     FreeTex(g.gmv[1]);
     FreeTex(g.med);
@@ -968,6 +1002,8 @@ static bool InitGpu(HMONITOR mon) {
                 MakeTex(g.soft[0], g.luma[0][1].w, g.luma[0][1].h, DXGI_FORMAT_R16_FLOAT, true) &&
                 MakeTex(g.soft[1], g.luma[0][1].w, g.luma[0][1].h, DXGI_FORMAT_R16_FLOAT, true) &&
                 MakeTex(g.glob, 25, 25, DXGI_FORMAT_R32_FLOAT, true) &&
+                MakeTex(g.globSlices, 25 * 8, 25, DXGI_FORMAT_R32G32_FLOAT, true) &&
+                MakeTex(g.diff, 1, 1, DXGI_FORMAT_R32_FLOAT, true) &&
                 MakeTex(g.gmv[0], 1, 1, DXGI_FORMAT_R16G16B16A16_FLOAT, true) &&
                 MakeTex(g.gmv[1], 1, 1, DXGI_FORMAT_R16G16B16A16_FLOAT, true);
         if (texOk) {   // no motion known yet
@@ -976,6 +1012,16 @@ static bool InitGpu(HMONITOR mon) {
             g.ctx->ClearRenderTargetView(g.fin[1].rtv, zero);
             g.ctx->ClearRenderTargetView(g.gmv[0].rtv, zero);
             g.ctx->ClearRenderTargetView(g.gmv[1].rtv, zero);
+        }
+        if (texOk) {
+            D3D11_TEXTURE2D_DESC rd = {};
+            rd.Width = rd.Height = 1;
+            rd.MipLevels = rd.ArraySize = 1;
+            rd.Format = DXGI_FORMAT_R32_FLOAT;
+            rd.SampleDesc.Count = 1;
+            rd.Usage = D3D11_USAGE_STAGING;
+            rd.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+            texOk = SUCCEEDED(g.dev->CreateTexture2D(&rd, nullptr, &g.diffRead));
         }
         if (!texOk) { Log("InitGpu: textures failed"); Release(dxgiDev); break; }
 
@@ -1200,28 +1246,52 @@ static bool Step(UINT timeoutMs) {
     if (!newPicture) return true;
     g.frameNo++;
 
-    // testing: how long the GPU takes for the whole blur (timestamps around it, read once per second)
-    static ID3D11Query *qDis, *qBeg, *qEnd;
-    static LONGLONG lastTiming;
-    LARGE_INTEGER t0;
-    QueryPerformanceCounter(&t0);
-    bool timing = g_debugDump && t0.QuadPart - lastTiming > g_freq.QuadPart;
-    if (timing) {
-        if (!qDis) {
-            D3D11_QUERY_DESC qd = {D3D11_QUERY_TIMESTAMP_DISJOINT, 0};
-            g.dev->CreateQuery(&qd, &qDis);
-            qd.Query = D3D11_QUERY_TIMESTAMP;
-            g.dev->CreateQuery(&qd, &qBeg);
-            g.dev->CreateQuery(&qd, &qEnd);
+    // how long the GPU takes for the whole blur: timestamps around it, read a few frames later (no waiting)
+    int qi = g.tqNext;
+    g.tqNext = (g.tqNext + 1) % 4;
+    if (!g.tq[qi][0]) {
+        D3D11_QUERY_DESC qd = {D3D11_QUERY_TIMESTAMP_DISJOINT, 0};
+        g.dev->CreateQuery(&qd, &g.tq[qi][0]);
+        qd.Query = D3D11_QUERY_TIMESTAMP;
+        g.dev->CreateQuery(&qd, &g.tq[qi][1]);
+        g.dev->CreateQuery(&qd, &g.tq[qi][2]);
+    } else {   // this set was used 4 frames ago: its result is usually ready
+        D3D11_QUERY_DATA_TIMESTAMP_DISJOINT dj;
+        UINT64 b = 0, e = 0;
+        if (g.ctx->GetData(g.tq[qi][0], &dj, sizeof(dj), D3D11_ASYNC_GETDATA_DONOTFLUSH) == S_OK &&
+            g.ctx->GetData(g.tq[qi][1], &b, sizeof(b), D3D11_ASYNC_GETDATA_DONOTFLUSH) == S_OK &&
+            g.ctx->GetData(g.tq[qi][2], &e, sizeof(e), D3D11_ASYNC_GETDATA_DONOTFLUSH) == S_OK && !dj.Disjoint &&
+            dj.Frequency && e > b) {
+            g.gpuMs += (e - b) * 1000.0 / dj.Frequency;
+            g.gpuN++;
         }
-        timing = qDis && qBeg && qEnd;
-        if (timing) { g.ctx->Begin(qDis); g.ctx->End(qBeg); }
     }
+    bool timing = g.tq[qi][0] && g.tq[qi][1] && g.tq[qi][2];
+    if (timing) { g.ctx->Begin(g.tq[qi][0]); g.ctx->End(g.tq[qi][1]); }
 
     // this frame's grey pyramid
     int L = g.lumaIdx, P = 1 - L;
     Pass(g.luma[L][0], PS_LUMA_COLOR, &g.cur, nullptr, nullptr);
     for (int l = 1; l < LEVELS; l++) Pass(g.luma[L][l], PS_LUMA_DOWN, &g.luma[L][l - 1], nullptr, nullptr);
+
+    // The same picture again (the screen was redrawn, by this window too, without a new game frame: it happens whenever
+    // the game runs slower than the monitor): nothing to do, and what is shown stays right. Working on it would see
+    // "no motion" every other frame, making the blur flicker and confusing the next estimates.
+    if (g.havePrev) {
+        Pass(g.diff, PS_FRAME_DIFF, &g.luma[L][LEVELS - 1], &g.luma[P][LEVELS - 1], nullptr);
+        g.ctx->CopyResource(g.diffRead, g.diff.t);
+        D3D11_MAPPED_SUBRESOURCE dm;
+        float changed = 1;
+        if (SUCCEEDED(g.ctx->Map(g.diffRead, 0, D3D11_MAP_READ, 0, &dm))) {
+            changed = *(const float*)dm.pData;
+            g.ctx->Unmap(g.diffRead, 0);
+        }
+        if (changed == 0) {
+            if (timing) { g.ctx->End(g.tq[qi][2]); g.ctx->End(g.tq[qi][0]); }
+            g.repeats++;
+            return true;
+        }
+    }
     Pass(g.soft[L], PS_LUMA_SOFT, &g.luma[L][0], nullptr, nullptr);
 
     ID3D11Texture2D* back = nullptr;
@@ -1233,7 +1303,8 @@ static bool Step(UINT timeoutMs) {
         // motion, coarse to fine; then cleaned, smoothed, steadied over time and spread past edges
         Tex* last = &g.fin[1 - g.finIdx];
         // the camera's overall motion first: it guides the search, so repetitive textures do not tear into blocks
-        Pass(g.glob, PS_GLOBAL, &g.soft[L], &g.soft[P], nullptr);
+        Pass(g.globSlices, PS_GLOBAL, &g.soft[L], &g.soft[P], nullptr);
+        Pass(g.glob, PS_GLOBAL_SUM, &g.globSlices, nullptr, nullptr);
         Pass(g.gmv[g.finIdx], PS_GLOBAL_PICK, &g.glob, &g.gmv[1 - g.finIdx], nullptr);
         Pass(g.motion[LEVELS - 1], PS_COARSE, &g.luma[L][LEVELS - 1], &g.luma[P][LEVELS - 1], &g.gmv[g.finIdx], last,
              (float)(1 << (LEVELS - 1)));
@@ -1246,26 +1317,12 @@ static bool Step(UINT timeoutMs) {
         Pass(g.dil, PS_DILATE, &g.fin[g.finIdx], nullptr, nullptr);
         g.finIdx = 1 - g.finIdx;
         Pass(rtv, g.w, g.h, PS_COMPOSITE, g.cur.srv, g.prev.srv, g.dil.srv, g.w, g.h);
-        if (timing) {
-            g.ctx->End(qEnd);
-            g.ctx->End(qDis);
-            D3D11_QUERY_DATA_TIMESTAMP_DISJOINT dj;
-            UINT64 b = 0, e = 0;
-            while (g.ctx->GetData(qDis, &dj, sizeof(dj), 0) == S_FALSE) {}
-            g.ctx->GetData(qBeg, &b, sizeof(b), 0);
-            g.ctx->GetData(qEnd, &e, sizeof(e), 0);
-            LARGE_INTEGER t1;
-            QueryPerformanceCounter(&t1);
-            lastTiming = t1.QuadPart;
-            if (!dj.Disjoint && dj.Frequency)
-                Log("timing: GPU %.2f ms for the blur, %.2f ms from new frame to ready", (e - b) * 1000.0 / dj.Frequency,
-                    (t1.QuadPart - t0.QuadPart) * 1000.0 / g_freq.QuadPart);
-        }
         if (g_debugDump) DebugProbe(back);
     } else {
         float clear[4] = {0, 0, 0, 0};
         g.ctx->ClearRenderTargetView(rtv, clear);
     }
+    if (timing) { g.ctx->End(g.tq[qi][2]); g.ctx->End(g.tq[qi][0]); }
     rtv->Release();
     back->Release();
     HRESULT ph = g.swap->Present(0, 0);
@@ -1284,9 +1341,14 @@ static bool Step(UINT timeoutMs) {
     frames++;
     if (!since) since = now.QuadPart;
     if (now.QuadPart - since > g_freq.QuadPart * 10) {
-        Log("running: %.0f frames per second", frames * (double)g_freq.QuadPart / (now.QuadPart - since));
+        double secs = (now.QuadPart - since) / (double)g_freq.QuadPart;
+        Log("running: %.0f frames per second (%.0f repeated pictures skipped), GPU %.2f ms per frame", frames / secs,
+            g.repeats / secs, g.gpuN ? g.gpuMs / g.gpuN : 0.0);
         frames = 0;
         since = now.QuadPart;
+        g.repeats = 0;
+        g.gpuMs = 0;
+        g.gpuN = 0;
     }
     return true;
 }
@@ -1661,6 +1723,7 @@ static void RestoreAll() {
 static HWND g_settings;
 static HBITMAP g_bannerBmp;
 static HFONT g_font, g_fontBold;
+static SIZE g_settingsSize;   // the settings window's fixed outer size
 static int g_dpi = 96;
 static HINSTANCE g_inst;
 static void UpdateTray();
@@ -1720,6 +1783,23 @@ static HWND Ctl(const WCHAR* cls, const WCHAR* text, DWORD style, int x, int y, 
 
 static LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
+        // The window has one size (its controls do not move): restoring it from the taskbar, snapping or a window tool
+        // could stretch it and leave smears of the banner. Any change of size is turned back into the fixed one.
+        case WM_GETMINMAXINFO:
+            if (g_settingsSize.cx) {
+                MINMAXINFO* mm = (MINMAXINFO*)lp;
+                mm->ptMinTrackSize = mm->ptMaxTrackSize = mm->ptMaxSize = POINT{g_settingsSize.cx, g_settingsSize.cy};
+                return 0;
+            }
+            break;
+        case WM_WINDOWPOSCHANGING: {
+            WINDOWPOS* pos = (WINDOWPOS*)lp;
+            if (g_settingsSize.cx && !(pos->flags & SWP_NOSIZE) && pos->cx > 200 && pos->cy > 100 && pos->x > -30000) {
+                pos->cx = g_settingsSize.cx;
+                pos->cy = g_settingsSize.cy;
+            }
+            break;
+        }
         case WM_PAINT: {
             PAINTSTRUCT ps;
             HDC dc = BeginPaint(h, &ps);
@@ -1729,9 +1809,7 @@ static LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 HDC mem = CreateCompatibleDC(dc);
                 HGDIOBJ old = SelectObject(mem, g_bannerBmp);
                 SetStretchBltMode(dc, HALFTONE);
-                RECT rc;
-                GetClientRect(h, &rc);
-                int w = rc.right, bh = MulDiv(w, bm.bmHeight, bm.bmWidth);
+                int w = Sc(560), bh = MulDiv(w, bm.bmHeight, bm.bmWidth);   // the layout's width, whatever the window
                 StretchBlt(dc, 0, 0, w, bh, mem, 0, 0, bm.bmWidth, bm.bmHeight, SRCCOPY);
                 SelectObject(mem, old);
                 DeleteDC(mem);
@@ -1859,6 +1937,7 @@ static void ShowSettings() {
     DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
     RECT r = {0, 0, Sc(W), Sc(H)};
     AdjustWindowRectExForDpi(&r, style, FALSE, 0, g_dpi);
+    g_settingsSize = SIZE{r.right - r.left, r.bottom - r.top};
     g_settings = CreateWindowExW(0, L"SecretBloxSettings", L"SecretBlox", style, CW_USEDEFAULT, CW_USEDEFAULT,
                                  r.right - r.left, r.bottom - r.top, nullptr, nullptr, g_inst, nullptr);
     if (!g_settings) return;
@@ -1922,7 +2001,7 @@ static void ShowSettings() {
     SendMessageW(lang, CB_ADDSTRING, 0, (LPARAM)L"Italiano");
     SendMessageW(lang, CB_ADDSTRING, 0, (LPARAM)L"English");
     SendMessageW(lang, CB_SETCURSEL, g_language, 0);
-    Ctl(L"STATIC", TR(L"SecretBlox 1.4  ·  resta attivo vicino all'orologio", L"SecretBlox 1.4  ·  stays active next to the clock"),
+    Ctl(L"STATIC", TR(L"SecretBlox 1.5  ·  resta attivo vicino all'orologio", L"SecretBlox 1.5  ·  stays active next to the clock"),
         SS_LEFT, 12, y3 + 70, 380, 20, 0);
     Ctl(L"BUTTON", TR(L"Chiudi", L"Close"), WS_TABSTOP, 448, y3 + 64, 100, 28, IDC_CLOSE);
     UpdateStatus();
@@ -2073,7 +2152,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
     QueryPerformanceFrequency(&g_freq);
     LoadSettings();
     ApplyAutostart();
-    Log("SecretBlox 1.4 start: blur_amount=%d profile=%d first_run=%d", g_amountPct, g_profile, (int)g_firstRun);
+    Log("SecretBlox 1.5 start: blur_amount=%d profile=%d first_run=%d", g_amountPct, g_profile, (int)g_firstRun);
     RetireGameMotionBlur();
     DetectHardware();
 
@@ -2085,6 +2164,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
                                         GetSystemMetrics(SM_CYSMICON), 0);
     WNDCLASSEXW sc = {sizeof(sc)};
     sc.lpfnWndProc = SettingsProc;
+    sc.style = CS_HREDRAW | CS_VREDRAW;
     sc.hInstance = inst;
     sc.lpszClassName = L"SecretBloxSettings";
     sc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
