@@ -36,6 +36,8 @@
 #include <wchar.h>
 #include <tlhelp32.h>
 #include <commctrl.h>
+#include <winhttp.h>
+#include <bcrypt.h>
 #include <string>
 #include <vector>
 
@@ -112,6 +114,30 @@ static int IniInt(const WCHAR* key, int def) {   // also writes the default when
 static int Clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 static double Clamp(double v, double lo, double hi) { return v < lo ? lo : v > hi ? hi : v; }
 
+// More optimization options (the "More options" window). 0 = automatic: the profile decides. Only FastFlags on
+// Roblox's allowlist, plus Roblox's own frame rate limit and Windows' choice of graphics card.
+struct Advanced {
+    int renderer = 0;   // 1 DirectX 11, 2 Vulkan, 3 OpenGL
+    int detail = 0;     // graphics detail (Roblox's 1-21 levels): 1 low, 2 medium, 3 high, 4 highest
+    int textures = 0;   // 1 low ... 4 highest
+    int msaa = 0;       // anti-aliasing: 1 off, 2 2x, 3 4x
+    int grass = 0;      // 1 as the game has it, 2 still, 3 none
+    int lod = 0;        // how far away things keep their detail: 1 near, 2 medium, 3 far
+    int fps = 0;        // frame rate limit: 1 60, 2 120, 3 144, 4 240
+    int voxel = 0;      // 1: simpler lighting (voxel lighting paused)
+    int sky = 0;        // 1: plain grey sky
+    int dpi = 0;        // 1: sharp interface on zoomed screens (no DPI scaling)
+    int gpu = 0;        // 1: Windows runs Roblox on the strongest graphics card (laptops with two)
+};
+static Advanced g_adv;
+static bool g_updCheck = true;   // look for new versions
+static bool g_updForce = false;  // test: treat the published version as new even when it is the same (update_force=1)
+
+static bool AdvAny() {
+    const Advanced& a = g_adv;
+    return a.renderer || a.detail || a.textures || a.msaa || a.grass || a.lod || a.voxel || a.sky || a.dpi;
+}
+
 static void LoadSettings() {
     swprintf_s(g_iniPath, L"%sSecretBlox.ini", g_dir);
     // first start: no profile chosen yet (the installer may already have written the start-with-Windows choice)
@@ -125,6 +151,19 @@ static void LoadSettings() {
     g_gbsPending = IniInt(L"gbs_pending", 0) != 0;
     g_language = Clamp(IniInt(L"language", 0), 0, 2);
     PickLanguage();
+    g_updCheck = IniInt(L"update_check", 1) != 0;
+    g_updForce = GetPrivateProfileIntW(L"blur", L"update_force", 0, g_iniPath) != 0;
+    g_adv.renderer = Clamp(IniInt(L"adv_renderer", 0), 0, 3);
+    g_adv.detail = Clamp(IniInt(L"adv_detail", 0), 0, 4);
+    g_adv.textures = Clamp(IniInt(L"adv_textures", 0), 0, 4);
+    g_adv.msaa = Clamp(IniInt(L"adv_msaa", 0), 0, 3);
+    g_adv.grass = Clamp(IniInt(L"adv_grass", 0), 0, 3);
+    g_adv.lod = Clamp(IniInt(L"adv_lod", 0), 0, 3);
+    g_adv.fps = Clamp(IniInt(L"adv_fps", 0), 0, 4);
+    g_adv.voxel = IniInt(L"adv_voxel", 0) != 0;
+    g_adv.sky = IniInt(L"adv_sky", 0) != 0;
+    g_adv.dpi = IniInt(L"adv_dpi", 0) != 0;
+    g_adv.gpu = IniInt(L"adv_gpu", 0) != 0;
     g_debugCapture = GetPrivateProfileIntW(L"blur", L"debug_capture", 0, g_iniPath) != 0;
     g_debugDump = GetPrivateProfileIntW(L"blur", L"debug_dump", 0, g_iniPath) != 0;
     WCHAR probe[8];
@@ -139,6 +178,14 @@ static void SaveInt(const WCHAR* key, int v) {
     WCHAR b[16];
     swprintf_s(b, L"%d", v);
     WritePrivateProfileStringW(L"blur", key, b, g_iniPath);
+}
+
+static void SaveAdvanced() {
+    const Advanced& a = g_adv;
+    const WCHAR* keys[] = {L"adv_renderer", L"adv_detail", L"adv_textures", L"adv_msaa", L"adv_grass", L"adv_lod",
+                           L"adv_fps",      L"adv_voxel",  L"adv_sky",      L"adv_dpi",  L"adv_gpu"};
+    int vals[] = {a.renderer, a.detail, a.textures, a.msaa, a.grass, a.lod, a.fps, a.voxel, a.sky, a.dpi, a.gpu};
+    for (int i = 0; i < 11; i++) SaveInt(keys[i], vals[i]);
 }
 
 // Start with Windows: a value under HKCU\...\Run pointing at this program.
@@ -866,6 +913,11 @@ struct Gpu {
     unsigned frameNo = 0;
 };
 static Gpu g;
+// The version: the build number decides which is newer (the update check compares it with the one published on
+// GitHub next to the downloads); the name is what people see. Both must match the VERSION file (CI checks it).
+#define SB_BUILD 19
+#define SB_VERSION L"1.9 alpha"
+
 static HWND g_overlay;
 static LARGE_INTEGER g_freq;
 
@@ -1491,6 +1543,57 @@ static const FlagDef kFlags[] = {
     {"FIntFRMMaxGrassDistance", {nullptr, nullptr, "0"}},
     {"DFFlagDebugPauseVoxelizer", {nullptr, nullptr, "True"}},
 };
+// flags only the "More options" window sets (also SecretBlox's, so they are put back when it is undone)
+static const char* kExtraKeys[] = {"FFlagDebugGraphicsPreferD3D11", "FFlagDebugGraphicsPreferVulkan",
+                                   "FFlagDebugGraphicsPreferOpenGL", "DFIntDebugFRMQualityLevelOverride",
+                                   "FFlagDebugSkyGray", "DFFlagDisableDPIScale"};
+typedef std::vector<std::pair<std::string, std::string>> Wanted;   // flag -> value; a flag not listed keeps its own
+static void Want(Wanted& w, const char* k, const char* v) {   // v nullptr: not SecretBlox's business after all
+    for (size_t i = 0; i < w.size(); i++)
+        if (w[i].first == k) {
+            if (v) w[i].second = v;
+            else w.erase(w.begin() + i);
+            return;
+        }
+    if (v) w.push_back({k, v});
+}
+// What SecretBlox wants in the flag files: the profile's flags (1-3; 4 = none), then the "More options" choices.
+static Wanted WantedFlags(int prof) {
+    Wanted w;
+    if (prof >= 1 && prof <= 3)
+        for (auto& d : kFlags)
+            if (d.val[prof - 1]) Want(w, d.key, d.val[prof - 1]);
+    const Advanced& a = g_adv;
+    if (a.renderer == 1) Want(w, "FFlagDebugGraphicsPreferD3D11", "True");
+    if (a.renderer == 2) Want(w, "FFlagDebugGraphicsPreferVulkan", "True");
+    if (a.renderer == 3) Want(w, "FFlagDebugGraphicsPreferOpenGL", "True");
+    static const char* detail[5] = {nullptr, "3", "8", "14", "21"};
+    if (a.detail) Want(w, "DFIntDebugFRMQualityLevelOverride", detail[a.detail]);
+    static const char* tex[5] = {nullptr, "0", "1", "2", "3"};
+    if (a.textures) {
+        Want(w, "DFFlagTextureQualityOverrideEnabled", "True");
+        Want(w, "DFIntTextureQualityOverride", tex[a.textures]);
+    }
+    static const char* msaa[4] = {nullptr, "1", "2", "4"};
+    if (a.msaa) Want(w, "FIntDebugForceMSAASamples", msaa[a.msaa]);
+    if (a.grass) {   // 1: the game's own grass (the profile's grass flags are dropped)
+        Want(w, "FIntGrassMovementReducedMotionFactor", a.grass >= 2 ? "0" : nullptr);
+        Want(w, "FIntFRMMinGrassDistance", a.grass == 3 ? "0" : nullptr);
+        Want(w, "FIntFRMMaxGrassDistance", a.grass == 3 ? "0" : nullptr);
+    }
+    if (a.lod) {
+        static const char* lod[4][4] = {{}, {"100", "75", "100", "150"}, {"500", "250", "500", "750"},
+                                        {"1000", "1000", "1000", "1000"}};
+        Want(w, "DFIntCSGLevelOfDetailSwitchingDistance", lod[a.lod][0]);
+        Want(w, "DFIntCSGLevelOfDetailSwitchingDistanceL12", lod[a.lod][1]);
+        Want(w, "DFIntCSGLevelOfDetailSwitchingDistanceL23", lod[a.lod][2]);
+        Want(w, "DFIntCSGLevelOfDetailSwitchingDistanceL34", lod[a.lod][3]);
+    }
+    if (a.voxel) Want(w, "DFFlagDebugPauseVoxelizer", "True");
+    if (a.sky) Want(w, "FFlagDebugSkyGray", "True");
+    if (a.dpi) Want(w, "DFFlagDisableDPIScale", "True");
+    return w;
+}
 static const int kQuality[3] = {10, 7, 4};   // Roblox's graphics quality slider (1-10) per profile
 static const int kFpsCap = 240;              // the highest frame rate limit Roblox offers
 static const WCHAR* ProfileName(int p) {
@@ -1651,8 +1754,8 @@ static void SetFlag(Flags& f, const char* k, const std::string* v) {   // nullpt
 
 static const char kNoOriginal[] = "SECRETBLOX: this file did not exist";
 
-// Applies a profile (1-3) to one ClientAppSettings.json, or puts the original values back (0). Flags that are not
-// SecretBlox's are never touched.
+// Applies a profile (1-3, or 4 = only the "More options" choices) to one ClientAppSettings.json, or puts the original
+// values back (0). Flags that are not SecretBlox's are never touched.
 static bool ApplyFlagsTo(const std::wstring& path, int prof) {
     std::wstring bak = path + L".secretblox.bak";
     std::string cur;
@@ -1672,13 +1775,19 @@ static bool ApplyFlagsTo(const std::wstring& path, int prof) {
         Log("optimizer: %ls is not a flag list I can read, left alone", path.c_str());
         return false;
     }
-    for (auto& d : kFlags) {
-        const char* v = prof ? d.val[prof - 1] : nullptr;
+    Wanted want = prof ? WantedFlags(prof) : Wanted();
+    std::vector<const char*> keys;
+    for (auto& d : kFlags) keys.push_back(d.key);
+    for (auto k : kExtraKeys) keys.push_back(k);
+    for (auto k : keys) {
+        const std::string* v = nullptr;
+        for (auto& x : want)
+            if (x.first == k) v = &x.second;
         if (v) {
-            std::string q = std::string("\"") + v + "\"";
-            SetFlag(f, d.key, &q);
+            std::string q = "\"" + *v + "\"";
+            SetFlag(f, k, &q);
         } else {
-            SetFlag(f, d.key, FindFlag(of, d.key));   // the value from before SecretBlox, or none
+            SetFlag(f, k, FindFlag(of, k));   // the value from before SecretBlox, or none
         }
     }
     bool ok;
@@ -1789,6 +1898,12 @@ static bool ApplyGbs(int prof) {   // 1-3, or 0 = original values back
     int q = kQuality[prof - 1];
     SetXmlValue(x, "SavedQualityLevel", std::to_string(q));
     SetXmlValue(x, "GraphicsQualityLevel", std::to_string(q * 2 + 1));   // Roblox's own scale: 10 -> 21
+    static const int fpsChoice[5] = {0, 60, 120, 144, 240};
+    if (g_adv.fps) {   // chosen in "More options"
+        SetXmlValue(x, "FramerateCap", std::to_string(fpsChoice[g_adv.fps]));
+        Log("optimizer: Roblox quality %d, frame rate limit %d (chosen)", q, fpsChoice[g_adv.fps]);
+        return WriteAll(path, x);
+    }
     std::string cap;   // raised to 240 when lower; "no limit" (0 or less) is left as it is
     int c = GetXmlValue(x, "FramerateCap", cap) ? atoi(cap.c_str()) : 0;
     if (c > 0 && c < kFpsCap) SetXmlValue(x, "FramerateCap", std::to_string(kFpsCap));
@@ -1801,24 +1916,218 @@ static void SetPending(bool on) {
     SaveInt(L"gbs_pending", on);
 }
 
+// Windows' own choice of graphics card for a program (Settings > Display > Graphics), for every Roblox SecretBlox finds:
+// on laptops with two graphics cards Roblox otherwise often runs on the weak, built-in one. Only values SecretBlox set
+// are removed again.
+static const WCHAR kGpuPrefKey[] = L"Software\\Microsoft\\DirectX\\UserGpuPreferences";
+static const WCHAR kGpuPrefHigh[] = L"GpuPreference=2;";
+static std::vector<std::wstring> RobloxExes() {
+    std::vector<std::wstring> out;
+    std::wstring app = Env(L"APPDATA"), local = Env(L"LOCALAPPDATA");
+    std::wstring roots[] = {local + L"\\Roblox\\Versions\\", app + L"\\Froststrap\\Versions\\",
+                            local + L"\\Froststrap\\Versions\\", local + L"\\Bloxstrap\\Versions\\",
+                            local + L"\\Fishstrap\\Versions\\", local + L"\\Voidstrap\\Versions\\"};
+    for (auto& r : roots) {
+        WIN32_FIND_DATAW fd;
+        HANDLE h = FindFirstFileW((r + L"version-*").c_str(), &fd);
+        if (h == INVALID_HANDLE_VALUE) continue;
+        do {
+            std::wstring exe = r + fd.cFileName + L"\\RobloxPlayerBeta.exe";
+            if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && Exists(exe)) out.push_back(exe);
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    return out;
+}
+static void ApplyGpuPreference(bool on) {
+    HKEY k;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, kGpuPrefKey, 0, nullptr, 0, KEY_QUERY_VALUE | KEY_SET_VALUE, nullptr, &k,
+                        nullptr))
+        return;
+    bool weSet = IniInt(L"adv_gpu_set", 0) != 0;
+    int n = 0;
+    for (auto& exe : RobloxExes()) {
+        WCHAR cur[64] = L"";
+        DWORD size = sizeof(cur), type = 0;
+        bool has = !RegQueryValueExW(k, exe.c_str(), nullptr, &type, (BYTE*)cur, &size) && type == REG_SZ;
+        if (on && !has) {
+            RegSetValueExW(k, exe.c_str(), 0, REG_SZ, (const BYTE*)kGpuPrefHigh, sizeof(kGpuPrefHigh));
+            n++;
+        } else if (!on && has && weSet && !wcscmp(cur, kGpuPrefHigh)) {
+            RegDeleteValueW(k, exe.c_str());
+            n++;
+        }
+    }
+    RegCloseKey(k);
+    if (on) SaveInt(L"adv_gpu_set", 1);
+    else if (weSet) SaveInt(L"adv_gpu_set", 0);
+    if (n) Log("optimizer: strongest graphics card for Roblox %s (%d)", on ? "chosen" : "no longer chosen", n);
+}
+
+// The flags for the chosen profile and options (also for Roblox versions that appeared since)
+static void ApplyFlagsNow() {
+    int prof = EffectiveProfile();
+    ApplyFlagsAll(prof == 4 && !AdvAny() ? 0 : prof);
+    ApplyGpuPreference(g_adv.gpu != 0);
+}
+
 // Writes what the chosen profile asks for: the flags now, Roblox's own settings now or when Roblox next closes.
 static void ApplyProfile() {
     int prof = EffectiveProfile();
-    if (prof == 4) {
-        ApplyFlagsAll(0);
-        if (!RobloxRunning()) { ApplyGbs(0); SetPending(false); }
-        else SetPending(true);
-        return;
-    }
-    ApplyFlagsAll(prof);
-    if (!RobloxRunning()) { ApplyGbs(prof); SetPending(false); }
+    ApplyFlagsNow();
+    if (!RobloxRunning()) { ApplyGbs(prof == 4 ? 0 : prof); SetPending(false); }
     else SetPending(true);
 }
 
 static void RestoreAll() {
     ApplyFlagsAll(0);
+    ApplyGpuPreference(false);
     if (!RobloxRunning()) { ApplyGbs(0); SetPending(false); }
     else SetPending(true);
+}
+
+// ---------------------------------------------------------------- updates
+// Every 6 hours (and 20 s after start) SecretBlox reads version.txt, published on GitHub next to the downloads. When
+// its build number is higher, the tray shows a message and the settings window an "Update" button: that downloads the
+// new SecretBlox-Setup.exe, checks it against the SHA-256 in version.txt and runs it with /update (it installs without
+// questions, keeps the earlier choices and starts SecretBlox again).
+static const WCHAR kUpdHost[] = L"github.com";
+static const WCHAR kUpdInfoPath[] = L"/SecretOfEternity/SecretBlox/releases/latest/download/version.txt";
+static const WCHAR kUpdSetupPath[] = L"/SecretOfEternity/SecretBlox/releases/latest/download/SecretBlox-Setup.exe";
+#ifndef WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY
+#define WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY 4
+#endif
+#define WM_UPDATE (WM_APP + 8)   // wp: 1 a newer version exists, 2 its setup is downloaded, 3 the download failed
+static volatile LONG g_updBusy;
+static int g_updBuild;
+static WCHAR g_updVersion[64];
+static char g_updSha[65];
+static WCHAR g_updFile[MAX_PATH];
+static int g_updState;   // 0 nothing new, 1 a newer version exists, 2 downloading it, 3 the download failed
+
+static bool HttpGet(const WCHAR* path, std::string& out, size_t maxBytes) {
+    out.clear();
+    HINTERNET ses = WinHttpOpen(L"SecretBlox", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
+                                WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!ses)   // Windows before 8.1
+        ses = WinHttpOpen(L"SecretBlox", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!ses) return false;
+    WinHttpSetTimeouts(ses, 10000, 10000, 15000, 30000);
+    bool ok = false;
+    HINTERNET con = WinHttpConnect(ses, kUpdHost, INTERNET_DEFAULT_HTTPS_PORT, 0);
+    HINTERNET req = con ? WinHttpOpenRequest(con, L"GET", path, nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                             WINHTTP_FLAG_SECURE)
+                        : nullptr;
+    // GitHub answers with a redirect to its download server (https to https: WinHTTP follows it)
+    if (req && WinHttpSendRequest(req, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+        WinHttpReceiveResponse(req, nullptr)) {
+        DWORD status = 0, sz = sizeof(status);
+        WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX,
+                            &status, &sz, WINHTTP_NO_HEADER_INDEX);
+        if (status == 200) {
+            ok = true;
+            for (;;) {
+                char buf[16384];
+                DWORD got = 0;
+                if (!WinHttpReadData(req, buf, sizeof(buf), &got)) { ok = false; break; }
+                if (!got) break;
+                out.append(buf, got);
+                if (out.size() > maxBytes) { ok = false; break; }
+            }
+        }
+    }
+    if (req) WinHttpCloseHandle(req);
+    if (con) WinHttpCloseHandle(con);
+    WinHttpCloseHandle(ses);
+    return ok;
+}
+
+// version.txt: lines "build=19", "version=1.9 alpha", "setup_sha256=<64 hex digits>"
+static bool ParseVersionInfo(const std::string& t, int& build, std::wstring& ver, std::string& sha) {
+    build = 0;
+    size_t p = 0;
+    while (p < t.size()) {
+        size_t e = t.find('\n', p);
+        if (e == std::string::npos) e = t.size();
+        std::string line = t.substr(p, e - p);
+        p = e + 1;
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+        size_t eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        std::string k = line.substr(0, eq), v = line.substr(eq + 1);
+        if (k == "build") build = atoi(v.c_str());
+        else if (k == "version") {
+            WCHAR w[64] = L"";
+            MultiByteToWideChar(CP_UTF8, 0, v.c_str(), -1, w, 63);
+            ver = w;
+        } else if (k == "setup_sha256") sha = v;
+    }
+    return build > 0 && !ver.empty();
+}
+
+static DWORD WINAPI UpdateCheckThread(LPVOID) {
+    std::string t, sha;
+    std::wstring ver;
+    int build = 0;
+    if (HttpGet(kUpdInfoPath, t, 4096) && ParseVersionInfo(t, build, ver, sha)) {
+        Log("update check: published build %d (%ls), this is %d", build, ver.c_str(), SB_BUILD);
+        if ((build > SB_BUILD || (g_updForce && build == SB_BUILD)) && sha.size() == 64) {
+            g_updBuild = build;
+            wcsncpy_s(g_updVersion, ver.c_str(), _TRUNCATE);
+            strncpy_s(g_updSha, sha.c_str(), _TRUNCATE);
+            PostMessageW(g_overlay, WM_UPDATE, 1, 0);
+        }
+    } else {
+        Log("update check: no answer (offline?)");
+    }
+    InterlockedExchange(&g_updBusy, 0);
+    return 0;
+}
+
+static void CheckForUpdate() {
+    if (InterlockedCompareExchange(&g_updBusy, 1, 0)) return;
+    HANDLE t = CreateThread(nullptr, 0, UpdateCheckThread, nullptr, 0, nullptr);
+    if (t) CloseHandle(t);
+    else InterlockedExchange(&g_updBusy, 0);
+}
+
+static bool Sha256Hex(const std::string& data, char out[65]) {
+    BCRYPT_ALG_HANDLE alg = nullptr;
+    BCRYPT_HASH_HANDLE hh = nullptr;
+    unsigned char d[32];
+    bool ok = BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, nullptr, 0) == 0 &&
+              BCryptCreateHash(alg, &hh, nullptr, 0, nullptr, 0, 0) == 0 &&
+              BCryptHashData(hh, (PUCHAR)data.data(), (ULONG)data.size(), 0) == 0 && BCryptFinishHash(hh, d, 32, 0) == 0;
+    if (hh) BCryptDestroyHash(hh);
+    if (alg) BCryptCloseAlgorithmProvider(alg, 0);
+    for (int i = 0; ok && i < 32; i++) sprintf_s(out + i * 2, 3, "%02x", d[i]);
+    return ok;
+}
+
+static DWORD WINAPI UpdateDownloadThread(LPVOID) {
+    std::string data;
+    char sha[65] = "";
+    bool ok = HttpGet(kUpdSetupPath, data, 64 << 20) && data.size() > 100000 && Sha256Hex(data, sha) &&
+              !_stricmp(sha, g_updSha);
+    if (ok) {
+        WCHAR tmp[MAX_PATH];
+        GetTempPathW(MAX_PATH, tmp);
+        swprintf_s(g_updFile, L"%sSecretBlox-Setup-%d.exe", tmp, g_updBuild);
+        ok = WriteAll(g_updFile, data);
+    }
+    Log("update: download %s (%u bytes, sha256 %s)", ok ? "ok" : "FAILED", (unsigned)data.size(),
+        sha[0] ? (_stricmp(sha, g_updSha) ? "different" : "matches") : "-");
+    PostMessageW(g_overlay, WM_UPDATE, ok ? 2 : 3, 0);
+    InterlockedExchange(&g_updBusy, 0);
+    return 0;
+}
+
+static void StartUpdate() {
+    if (!g_updBuild || InterlockedCompareExchange(&g_updBusy, 1, 0)) return;
+    g_updState = 2;
+    HANDLE t = CreateThread(nullptr, 0, UpdateDownloadThread, nullptr, 0, nullptr);
+    if (t) CloseHandle(t);
+    else { InterlockedExchange(&g_updBusy, 0); g_updState = 3; }
 }
 
 // ---------------------------------------------------------------- settings window
@@ -1836,6 +2145,10 @@ static void RestoreAll() {
 #define IDC_LANG 111
 #define IDC_BLURSTATE 112
 #define IDC_OPENLOG 113
+#define IDC_MORE 114
+#define IDC_UPDCHECK 115
+#define IDC_UPDATE 116
+#define IDC_VERSION 117
 #define WM_REOPEN_SETTINGS (WM_APP + 7)
 
 static HWND g_settings;
@@ -1900,12 +2213,43 @@ static void UpdateAmountText() {
     SetDlgItemTextW(g_settings, IDC_AMOUNT_TXT, t);
 }
 
-static HWND Ctl(const WCHAR* cls, const WCHAR* text, DWORD style, int x, int y, int w, int h, int id, bool bold = false) {
-    HWND c = CreateWindowExW(0, cls, text, WS_CHILD | WS_VISIBLE | style, Sc(x), Sc(y), Sc(w), Sc(h), g_settings,
+static HWND CtlIn(HWND parent, const WCHAR* cls, const WCHAR* text, DWORD style, int x, int y, int w, int h, int id,
+                  bool bold = false) {
+    HWND c = CreateWindowExW(0, cls, text, WS_CHILD | WS_VISIBLE | style, Sc(x), Sc(y), Sc(w), Sc(h), parent,
                              (HMENU)(INT_PTR)id, g_inst, nullptr);
     SendMessageW(c, WM_SETFONT, (WPARAM)(bold ? g_fontBold : g_font), TRUE);
     return c;
 }
+static HWND Ctl(const WCHAR* cls, const WCHAR* text, DWORD style, int x, int y, int w, int h, int id, bool bold = false) {
+    return CtlIn(g_settings, cls, text, style, x, y, w, h, id, bold);
+}
+
+// The line at the bottom of the settings window: the version, or a newer one and its "Update" button.
+static void UpdateVersionLine() {
+    if (!g_settings) return;
+    WCHAR t[160];
+    const WCHAR* btn = nullptr;
+    switch (g_updState) {
+        case 1:
+            swprintf_s(t, TR(L"Nuova versione: SecretBlox %s!", L"New version: SecretBlox %s!"), g_updVersion);
+            btn = TR(L"Aggiorna", L"Update");
+            break;
+        case 2: swprintf_s(t, TR(L"Scarico SecretBlox %s...", L"Downloading SecretBlox %s..."), g_updVersion); break;
+        case 3:
+            wcscpy_s(t, TR(L"Aggiornamento non riuscito (internet?)", L"The update did not work (internet?)"));
+            btn = TR(L"Riprova", L"Try again");
+            break;
+        default:
+            swprintf_s(t, TR(L"SecretBlox %s  ·  resta attivo vicino all'orologio", L"SecretBlox %s  ·  stays active next to the clock"),
+                       SB_VERSION);
+    }
+    SetDlgItemTextW(g_settings, IDC_VERSION, t);
+    HWND b = GetDlgItem(g_settings, IDC_UPDATE);
+    if (btn) SetWindowTextW(b, btn);
+    ShowWindow(b, btn ? SW_SHOW : SW_HIDE);
+}
+
+static void ShowAdvanced();
 
 static LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
@@ -2023,8 +2367,22 @@ static LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                     g_profile = 4;
                     SaveInt(L"profile", 4);
                     SendDlgItemMessageW(h, IDC_PROFILE, CB_SETCURSEL, 4, 0);
+                    g_adv = Advanced();   // the "More options" choices go too (they are flags as well)
+                    SaveAdvanced();
                     RestoreAll();
                     UpdateStatus();
+                    break;
+                case IDC_MORE:
+                    ShowAdvanced();
+                    break;
+                case IDC_UPDCHECK:
+                    g_updCheck = IsDlgButtonChecked(h, IDC_UPDCHECK) == BST_CHECKED;
+                    SaveInt(L"update_check", g_updCheck);
+                    if (g_updCheck) CheckForUpdate();
+                    break;
+                case IDC_UPDATE:
+                    StartUpdate();
+                    UpdateVersionLine();
                     break;
                 case IDC_CLOSE:
                     DestroyWindow(h);
@@ -2059,7 +2417,7 @@ static void ShowSettings() {
                                  CLEARTYPE_QUALITY, 0, L"Comic Sans MS");
         g_bannerBmp = (HBITMAP)LoadImageW(g_inst, MAKEINTRESOURCEW(2), IMAGE_BITMAP, 0, 0, LR_CREATEDIBSECTION);
     }
-    const int W = 560, H = 664;
+    const int W = 560, H = 692;
     DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
     RECT r = {0, 0, Sc(W), Sc(H)};
     AdjustWindowRectExForDpi(&r, style, FALSE, 0, g_dpi);
@@ -2115,9 +2473,10 @@ static void ShowSettings() {
         SS_LEFT, 28, y2 + 108, 504, 58, 0);
     Ctl(L"STATIC", L"", SS_LEFT, 28, y2 + 168, 504, 52, IDC_STATUS);
     Ctl(L"BUTTON", TR(L"Ripristina originali", L"Restore originals"), WS_TABSTOP, 28, y2 + 222, 170, 26, IDC_RESTORE);
+    Ctl(L"BUTTON", TR(L"Altre opzioni...", L"More options..."), WS_TABSTOP, 210, y2 + 222, 170, 26, IDC_MORE);
 
     int y3 = y2 + 270;
-    Ctl(L"BUTTON", TR(L"Generale", L"General"), BS_GROUPBOX, 12, y3, 536, 56, 0, true);
+    Ctl(L"BUTTON", TR(L"Generale", L"General"), BS_GROUPBOX, 12, y3, 536, 84, 0, true);
     HWND as = Ctl(L"BUTTON", TR(L"Avvia SecretBlox con Windows", L"Start SecretBlox with Windows"), BS_AUTOCHECKBOX | WS_TABSTOP,
                   28, y3 + 24, 260, 22, IDC_AUTOSTART);
     SendMessageW(as, BM_SETCHECK, g_autostart ? BST_CHECKED : BST_UNCHECKED, 0);
@@ -2127,12 +2486,176 @@ static void ShowSettings() {
     SendMessageW(lang, CB_ADDSTRING, 0, (LPARAM)L"Italiano");
     SendMessageW(lang, CB_ADDSTRING, 0, (LPARAM)L"English");
     SendMessageW(lang, CB_SETCURSEL, g_language, 0);
-    Ctl(L"STATIC", TR(L"SecretBlox 1.8 alpha  ·  resta attivo vicino all'orologio", L"SecretBlox 1.8 alpha  ·  stays active next to the clock"),
-        SS_LEFT, 12, y3 + 70, 380, 20, 0);
-    Ctl(L"BUTTON", TR(L"Chiudi", L"Close"), WS_TABSTOP, 448, y3 + 64, 100, 28, IDC_CLOSE);
+    HWND uc = Ctl(L"BUTTON", TR(L"Avvisami quando esce una nuova versione", L"Tell me when a new version comes out"),
+                  BS_AUTOCHECKBOX | WS_TABSTOP, 28, y3 + 52, 400, 22, IDC_UPDCHECK);
+    SendMessageW(uc, BM_SETCHECK, g_updCheck ? BST_CHECKED : BST_UNCHECKED, 0);
+    Ctl(L"STATIC", L"", SS_LEFT, 12, y3 + 98, 310, 20, IDC_VERSION);
+    Ctl(L"BUTTON", TR(L"Aggiorna", L"Update"), WS_TABSTOP, 330, y3 + 92, 110, 28, IDC_UPDATE, true);
+    Ctl(L"BUTTON", TR(L"Chiudi", L"Close"), WS_TABSTOP, 448, y3 + 92, 100, 28, IDC_CLOSE);
+    UpdateVersionLine();
     UpdateStatus();
     ShowWindow(g_settings, SW_SHOW);
     SetForegroundWindow(g_settings);
+}
+
+// ---------------------------------------------------------------- "More options" window
+
+#define IDA_FIRST_COMBO 201   // 201..207: the choices below, in this order
+#define IDA_VOXEL 211
+#define IDA_SKY 212
+#define IDA_DPI 213
+#define IDA_GPU 214
+#define IDA_AUTO 220
+#define IDA_APPLY 221
+#define IDA_CLOSE 222
+#define IDA_STATUS 223
+static HWND g_advWnd;
+static SIZE g_advSize;
+
+struct AdvRow { const WCHAR* it; const WCHAR* en; int count; const WCHAR* itemsIt[5]; const WCHAR* itemsEn[5]; };
+static const AdvRow kAdvRows[7] = {
+    {L"Motore grafico", L"Graphics engine", 4, {L"Automatico", L"DirectX 11", L"Vulkan", L"OpenGL"},
+     {L"Automatic", L"DirectX 11", L"Vulkan", L"OpenGL"}},
+    {L"Dettaglio grafico", L"Graphics detail", 5, {L"Automatico", L"Basso", L"Medio", L"Alto", L"Massimo"},
+     {L"Automatic", L"Low", L"Medium", L"High", L"Highest"}},
+    {L"Texture", L"Textures", 5, {L"Automatiche", L"Basse", L"Medie", L"Alte", L"Massime"},
+     {L"Automatic", L"Low", L"Medium", L"High", L"Highest"}},
+    {L"Anti-aliasing (MSAA)", L"Anti-aliasing (MSAA)", 4, {L"Automatico", L"Spento", L"2x", L"4x"},
+     {L"Automatic", L"Off", L"2x", L"4x"}},
+    {L"Erba", L"Grass", 4, {L"Automatica", L"Come nel gioco", L"Ferma", L"Niente erba"},
+     {L"Automatic", L"As in the game", L"Still", L"No grass"}},
+    {L"Distanza dei dettagli", L"Detail distance", 4, {L"Automatica", L"Vicina (più FPS)", L"Media", L"Lontana (più dettagli)"},
+     {L"Automatic", L"Near (more FPS)", L"Medium", L"Far (more detail)"}},
+    {L"Limite FPS", L"FPS limit", 5, {L"Automatico (240)", L"60", L"120", L"144", L"240"},
+     {L"Automatic (240)", L"60", L"120", L"144", L"240"}},
+};
+
+static int* AdvValue(int row) {
+    int* v[7] = {&g_adv.renderer, &g_adv.detail, &g_adv.textures, &g_adv.msaa, &g_adv.grass, &g_adv.lod, &g_adv.fps};
+    return v[row];
+}
+
+static void FillAdvanced(HWND h) {
+    for (int r = 0; r < 7; r++) SendDlgItemMessageW(h, IDA_FIRST_COMBO + r, CB_SETCURSEL, *AdvValue(r), 0);
+    CheckDlgButton(h, IDA_VOXEL, g_adv.voxel ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(h, IDA_SKY, g_adv.sky ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(h, IDA_DPI, g_adv.dpi ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(h, IDA_GPU, g_adv.gpu ? BST_CHECKED : BST_UNCHECKED);
+}
+
+static LRESULT CALLBACK AdvancedProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
+    switch (msg) {
+        case WM_GETMINMAXINFO:   // one size, like the settings window
+            if (g_advSize.cx) {
+                MINMAXINFO* mm = (MINMAXINFO*)lp;
+                mm->ptMinTrackSize = mm->ptMaxTrackSize = mm->ptMaxSize = POINT{g_advSize.cx, g_advSize.cy};
+                return 0;
+            }
+            break;
+        case WM_WINDOWPOSCHANGING: {
+            WINDOWPOS* pos = (WINDOWPOS*)lp;
+            if (g_advSize.cx && !(pos->flags & SWP_NOSIZE) && pos->cx > 200 && pos->cy > 100 && pos->x > -30000) {
+                pos->cx = g_advSize.cx;
+                pos->cy = g_advSize.cy;
+            }
+            break;
+        }
+        case WM_CTLCOLORSTATIC:
+        case WM_CTLCOLORBTN:
+            SetBkColor((HDC)wp, GetSysColor(COLOR_WINDOW));
+            return (LRESULT)GetSysColorBrush(COLOR_WINDOW);
+        case WM_COMMAND:
+            switch (LOWORD(wp)) {
+                case IDA_AUTO:
+                    g_adv = Advanced();
+                    FillAdvanced(h);
+                    SetDlgItemTextW(h, IDA_STATUS, TR(L"Tutto su automatico: premi Applica.", L"All set to automatic: click Apply."));
+                    break;
+                case IDA_APPLY: {
+                    for (int r = 0; r < 7; r++) {
+                        int v = (int)SendDlgItemMessageW(h, IDA_FIRST_COMBO + r, CB_GETCURSEL, 0, 0);
+                        *AdvValue(r) = v < 0 ? 0 : v;
+                    }
+                    g_adv.voxel = IsDlgButtonChecked(h, IDA_VOXEL) == BST_CHECKED;
+                    g_adv.sky = IsDlgButtonChecked(h, IDA_SKY) == BST_CHECKED;
+                    g_adv.dpi = IsDlgButtonChecked(h, IDA_DPI) == BST_CHECKED;
+                    g_adv.gpu = IsDlgButtonChecked(h, IDA_GPU) == BST_CHECKED;
+                    SaveAdvanced();
+                    ApplyProfile();
+                    UpdateStatus();
+                    Log("options: renderer %d detail %d textures %d msaa %d grass %d lod %d fps %d voxel %d sky %d dpi %d gpu %d",
+                        g_adv.renderer, g_adv.detail, g_adv.textures, g_adv.msaa, g_adv.grass, g_adv.lod, g_adv.fps,
+                        g_adv.voxel, g_adv.sky, g_adv.dpi, g_adv.gpu);
+                    SetDlgItemTextW(h, IDA_STATUS,
+                                    RobloxRunning()
+                                        ? TR(L"Fatto. Vale dalla prossima volta che apri Roblox (il limite FPS appena lo chiudi).",
+                                             L"Done. It takes effect the next time you open Roblox (the FPS limit as soon as you close it).")
+                                        : TR(L"Fatto. Vale dalla prossima volta che apri Roblox.",
+                                             L"Done. It takes effect the next time you open Roblox."));
+                    break;
+                }
+                case IDA_CLOSE:
+                    DestroyWindow(h);
+                    break;
+            }
+            return 0;
+        case WM_CLOSE:
+            DestroyWindow(h);
+            return 0;
+        case WM_DESTROY:
+            g_advWnd = nullptr;
+            return 0;
+    }
+    return DefWindowProcW(h, msg, wp, lp);
+}
+
+static void ShowAdvanced() {
+    if (g_advWnd) {
+        ShowWindow(g_advWnd, SW_RESTORE);
+        SetForegroundWindow(g_advWnd);
+        return;
+    }
+    const int W = 470, H = 520;
+    DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+    RECT r = {0, 0, Sc(W), Sc(H)};
+    AdjustWindowRectExForDpi(&r, style, FALSE, 0, g_dpi);
+    g_advSize = SIZE{r.right - r.left, r.bottom - r.top};
+    g_advWnd = CreateWindowExW(0, L"SecretBloxAdvanced", TR(L"SecretBlox: altre opzioni", L"SecretBlox: more options"), style,
+                               CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, g_settings, nullptr,
+                               g_inst, nullptr);
+    if (!g_advWnd) return;
+    HWND h = g_advWnd;
+    CtlIn(h, L"STATIC",
+          TR(L"Solo FastFlag permesse da Roblox (nessun rischio di ban). \"Automatico\" lascia decidere al profilo. "
+             L"Le scelte valgono dalla prossima volta che apri Roblox.",
+             L"Only FastFlags allowed by Roblox (no ban risk). \"Automatic\" lets the profile decide. "
+             L"Choices take effect the next time you open Roblox."),
+          SS_LEFT, 16, 12, 438, 52, 0);
+    for (int row = 0; row < 7; row++) {
+        const AdvRow& a = kAdvRows[row];
+        int y = 72 + row * 34;
+        CtlIn(h, L"STATIC", TR(a.it, a.en), SS_LEFT, 16, y + 4, 180, 20, 0);
+        HWND c = CtlIn(h, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, 200, y, 254, 200, IDA_FIRST_COMBO + row);
+        for (int i = 0; i < a.count; i++) SendMessageW(c, CB_ADDSTRING, 0, (LPARAM)TR(a.itemsIt[i], a.itemsEn[i]));
+    }
+    int y = 72 + 7 * 34 + 4;
+    CtlIn(h, L"BUTTON", TR(L"Luce più semplice (luci voxel in pausa: più FPS)", L"Simpler lighting (voxel lighting paused: more FPS)"),
+          BS_AUTOCHECKBOX | WS_TABSTOP, 16, y, 438, 22, IDA_VOXEL);
+    CtlIn(h, L"BUTTON", TR(L"Cielo grigio semplice (più FPS sui PC deboli)", L"Plain grey sky (more FPS on weak PCs)"),
+          BS_AUTOCHECKBOX | WS_TABSTOP, 16, y + 26, 438, 22, IDA_SKY);
+    CtlIn(h, L"BUTTON", TR(L"Interfaccia nitida sugli schermi con zoom (niente scala DPI)",
+                           L"Sharp interface on zoomed screens (no DPI scaling)"),
+          BS_AUTOCHECKBOX | WS_TABSTOP, 16, y + 52, 438, 22, IDA_DPI);
+    CtlIn(h, L"BUTTON", TR(L"Roblox sulla scheda video più potente (portatili con due schede)",
+                           L"Roblox on the strongest graphics card (laptops with two)"),
+          BS_AUTOCHECKBOX | WS_TABSTOP, 16, y + 78, 438, 22, IDA_GPU);
+    CtlIn(h, L"STATIC", L"", SS_LEFT, 16, y + 110, 438, 36, IDA_STATUS);
+    CtlIn(h, L"BUTTON", TR(L"Tutto automatico", L"All automatic"), WS_TABSTOP, 16, H - 44, 150, 28, IDA_AUTO);
+    CtlIn(h, L"BUTTON", TR(L"Applica", L"Apply"), BS_DEFPUSHBUTTON | WS_TABSTOP, 246, H - 44, 100, 28, IDA_APPLY);
+    CtlIn(h, L"BUTTON", TR(L"Chiudi", L"Close"), WS_TABSTOP, 354, H - 44, 100, 28, IDA_CLOSE);
+    FillAdvanced(h);
+    ShowWindow(h, SW_SHOW);
+    SetForegroundWindow(h);
 }
 
 // ---------------------------------------------------------------- tray, main loop
@@ -2167,8 +2690,32 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             SaveEnabled();
             UpdateTray();
             return 0;
+        case WM_UPDATE:
+            if (wp == 1) {   // a newer version: tell once per version, keep the button in the settings window
+                if (g_updState != 2) g_updState = 1;
+                if (IniInt(L"update_seen", 0) != g_updBuild) {
+                    SaveInt(L"update_seen", g_updBuild);
+                    g_tray.uFlags |= NIF_INFO;
+                    g_tray.dwInfoFlags = NIIF_INFO;
+                    swprintf_s(g_tray.szInfoTitle, TR(L"SecretBlox %s è uscito", L"SecretBlox %s is out"), g_updVersion);
+                    wcscpy_s(g_tray.szInfo, TR(L"Clicca qui, poi \"Aggiorna\": si installa da solo.",
+                                               L"Click here, then \"Update\": it installs by itself."));
+                    Shell_NotifyIconW(NIM_MODIFY, &g_tray);
+                    g_tray.uFlags &= ~NIF_INFO;
+                }
+            } else if (wp == 2) {   // downloaded and checked: the setup closes this SecretBlox and starts the new one
+                Log("update: starting %ls /update", g_updFile);
+                if ((INT_PTR)ShellExecuteW(nullptr, L"open", g_updFile, L"/update", nullptr, SW_SHOWNORMAL) <= 32)
+                    g_updState = 3;
+            } else {
+                g_updState = 3;
+            }
+            UpdateVersionLine();
+            return 0;
         case WM_TRAY:
-            if (LOWORD(lp) == WM_LBUTTONUP || LOWORD(lp) == WM_LBUTTONDBLCLK) {
+            if (LOWORD(lp) == NIN_BALLOONUSERCLICK) {
+                ShowSettings();
+            } else if (LOWORD(lp) == WM_LBUTTONUP || LOWORD(lp) == WM_LBUTTONDBLCLK) {
                 ShowSettings();
             } else if (LOWORD(lp) == WM_RBUTTONUP) {
                 HMENU m = CreatePopupMenu();
@@ -2281,7 +2828,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
     QueryPerformanceFrequency(&g_freq);
     LoadSettings();
     ApplyAutostart();
-    Log("SecretBlox 1.8 alpha start: blur_amount=%d profile=%d first_run=%d", g_amountPct, g_profile, (int)g_firstRun);
+    Log("SecretBlox %ls (build %d) start: blur_amount=%d profile=%d first_run=%d", SB_VERSION, SB_BUILD, g_amountPct,
+        g_profile, (int)g_firstRun);
     RetireGameMotionBlur();
     DetectHardware();
 
@@ -2300,6 +2848,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
     sc.hbrBackground = GetSysColorBrush(COLOR_WINDOW);
     sc.hIcon = bigIcon;
     sc.hIconSm = smallIcon;
+    RegisterClassExW(&sc);
+    sc.lpfnWndProc = AdvancedProc;
+    sc.lpszClassName = L"SecretBloxAdvanced";
     RegisterClassExW(&sc);
 
     WNDCLASSW wc = {};
@@ -2329,17 +2880,21 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
 
     // first start: the profile that fits this PC, right away
     if (g_firstRun) { ApplyProfile(); openSettings = true; }
-    else if (EffectiveProfile() != 4) ApplyFlagsAll(EffectiveProfile());   // new Roblox versions get them too
+    else ApplyFlagsNow();   // new Roblox versions get them too
     if (openSettings) ShowSettings();
 
     bool shown = false, robloxWasRunning = RobloxRunning();
     int failures = 0;
     LONGLONG retryAt = 0, lastCheck = 0;
+    LARGE_INTEGER started;
+    QueryPerformanceCounter(&started);
+    LONGLONG nextUpdateCheck = started.QuadPart + g_freq.QuadPart * 20;   // 20 s after start, then every 6 hours
     while (!g_quit) {
         MSG m;
         while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
             if (m.message == WM_QUIT) g_quit = true;
             if (g_settings && IsDialogMessageW(g_settings, &m)) continue;
+            if (g_advWnd && IsDialogMessageW(g_advWnd, &m)) continue;
             TranslateMessage(&m);
             DispatchMessageW(&m);
         }
@@ -2348,10 +2903,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
         // every 2 s: Roblox started (flags to any new version) or closed (pending quality and frame rate)
         LARGE_INTEGER now;
         QueryPerformanceCounter(&now);
+        if (g_updCheck && now.QuadPart > nextUpdateCheck) {
+            nextUpdateCheck = now.QuadPart + g_freq.QuadPart * 6 * 3600;
+            CheckForUpdate();
+        }
         if (now.QuadPart - lastCheck > g_freq.QuadPart * 2) {
             lastCheck = now.QuadPart;
             bool running = RobloxRunning();
-            if (running && !robloxWasRunning && EffectiveProfile() != 4) ApplyFlagsAll(EffectiveProfile());
+            if (running && !robloxWasRunning) ApplyFlagsNow();
             if (!running && g_gbsPending) {
                 ApplyGbs(EffectiveProfile() == 4 ? 0 : EffectiveProfile());
                 SetPending(false);

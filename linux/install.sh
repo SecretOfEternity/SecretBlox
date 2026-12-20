@@ -45,12 +45,17 @@ Exec="$BIN/secretblox" --toggle
 Icon=secretblox
 Categories=Game;Utility;
 Keywords=roblox;sober;motion blur;
-Actions=status;max;balanced;performance;auto;restore;uninstall;
+Actions=status;update;max;balanced;performance;auto;restore;uninstall;
 
 [Desktop Action status]
 Name=What SecretBlox is doing
 Name[it]=Cosa sta facendo SecretBlox
 Exec="$BIN/secretblox" --status
+
+[Desktop Action update]
+Name=Update SecretBlox
+Name[it]=Aggiorna SecretBlox
+Exec="$BIN/secretblox" --update
 
 [Desktop Action max]
 Name=Profile: max quality

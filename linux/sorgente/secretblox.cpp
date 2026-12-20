@@ -47,6 +47,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <string>
+#include <thread>
 #include <vector>
 #define namespace namespace_   // a parameter name in this C header
 #include "proto/wlr-layer-shell-unstable-v1-client.h"
@@ -56,7 +57,8 @@
 #include "proto/xdg-shell-client.h"
 #include "pwcap.h"
 
-#define VERSION "1.8 alpha"
+#define VERSION "1.9 alpha"
+#define SB_BUILD 19   // decides which version is newer (the update check compares it with version.txt on GitHub)
 #define BUS_NAME "io.github.secretblox"
 
 // ---------------------------------------------------------------- settings, log
@@ -68,6 +70,12 @@ static std::string g_games = "sober";     // window classes that get the blur (s
 static std::string g_mode = "vulkan";     // vulkan (layer inside Sober) or overlay (window capture + layer-shell)
 static std::string g_language = "auto";   // auto, it, en
 static bool g_it = false;                 // Italian texts (else English)
+static bool g_updCheck = true;            // look for new versions
+// more optimization options (0 = automatic: the profile decides); only FastFlags on Roblox's allowlist
+struct Advanced { int renderer = 0, detail = 0, textures = 0, msaa = 0, grass = 0, lod = 0, voxel = 0, sky = 0; };
+static Advanced g_adv;
+struct UpdInfo { int build = 0; std::string version, linuxSha; };
+static UpdInfo g_upd;   // the newest version published, when newer than this one (main thread only)
 #define TR(it, en) (g_it ? (it) : (en))
 static bool OverlayMode() { return g_mode == "overlay"; }
 
@@ -135,6 +143,7 @@ static int ToInt(const char* s) { return (int)atof(s); }
 static int Clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 static void LoadConfig() {
+    g_adv = Advanced();
     std::string s, line;
     bool had = ReadFile(g_cfgPath, s);
     size_t pos = 0;
@@ -156,6 +165,15 @@ static void LoadConfig() {
         else if (k == "games") g_games = v;
         else if (k == "mode") g_mode = v == "overlay" ? "overlay" : "vulkan";
         else if (k == "language") g_language = v == "it" || v == "en" ? v : "auto";
+        else if (k == "update_check") g_updCheck = ToInt(v.c_str()) != 0;
+        else if (k == "renderer") g_adv.renderer = v == "vulkan" ? 1 : v == "opengl" ? 2 : 0;
+        else if (k == "detail") g_adv.detail = Clamp(ToInt(v.c_str()), 0, 4);
+        else if (k == "textures") g_adv.textures = Clamp(ToInt(v.c_str()), 0, 4);
+        else if (k == "msaa") g_adv.msaa = Clamp(ToInt(v.c_str()), 0, 3);
+        else if (k == "grass") g_adv.grass = Clamp(ToInt(v.c_str()), 0, 3);
+        else if (k == "lod") g_adv.lod = Clamp(ToInt(v.c_str()), 0, 3);
+        else if (k == "voxel") g_adv.voxel = ToInt(v.c_str()) != 0;
+        else if (k == "sky") g_adv.sky = ToInt(v.c_str()) != 0;
     }
     PickLanguage();
     std::string st;
@@ -166,7 +184,7 @@ static void LoadConfig() {
 }
 
 static void SaveConfig() {
-    char b[1024];
+    char b[3072];
     snprintf(b, sizeof(b),
              "# SecretBlox for Linux / per Linux\n"
              "# enabled: motion blur on (1) / off (0)\n"
@@ -182,8 +200,30 @@ static void SaveConfig() {
              "# language: auto, it, en\n"
              "language=%s\n"
              "# games: window classes that get the motion blur in overlay mode (separated by ;)\n"
-             "games=%s\n",
-             (int)g_enabled, g_amountPct, g_maxBlurPx, g_profile, g_mode.c_str(), g_language.c_str(), g_games.c_str());
+             "games=%s\n"
+             "# update_check: tell me when a new version comes out (1) / don't (0)\n"
+             "update_check=%d\n"
+             "# More optimization options, 0 = automatic (the profile decides). Change them with\n"
+             "# secretblox --set name=value (or edit here, then secretblox --set reload=1)\n"
+             "# renderer: auto, vulkan, opengl (with opengl the motion blur does not work: it needs Vulkan)\n"
+             "renderer=%s\n"
+             "# detail: graphics detail 0 auto, 1 low, 2 medium, 3 high, 4 highest\n"
+             "detail=%d\n"
+             "# textures: 0 auto, 1 low, 2 medium, 3 high, 4 highest\n"
+             "textures=%d\n"
+             "# msaa: anti-aliasing 0 auto, 1 off, 2 2x, 3 4x\n"
+             "msaa=%d\n"
+             "# grass: 0 auto, 1 as in the game, 2 still, 3 no grass\n"
+             "grass=%d\n"
+             "# lod: detail distance 0 auto, 1 near (more FPS), 2 medium, 3 far (more detail)\n"
+             "lod=%d\n"
+             "# voxel: 1 = simpler lighting (voxel lighting paused, more FPS)\n"
+             "voxel=%d\n"
+             "# sky: 1 = plain grey sky (more FPS on weak PCs)\n"
+             "sky=%d\n",
+             (int)g_enabled, g_amountPct, g_maxBlurPx, g_profile, g_mode.c_str(), g_language.c_str(), g_games.c_str(),
+             (int)g_updCheck, g_adv.renderer == 1 ? "vulkan" : g_adv.renderer == 2 ? "opengl" : "auto", g_adv.detail,
+             g_adv.textures, g_adv.msaa, g_adv.grass, g_adv.lod, g_adv.voxel, g_adv.sky);
     WriteFile(g_cfgPath, b);
 }
 
@@ -344,7 +384,60 @@ static const std::string* FindFlag(const Flags& f, const char* k) {
     return nullptr;
 }
 
-// prof 1-3 writes that profile's flags; 0 puts the original values back. Everything else in the file stays as it is.
+// flags only the extra options set (also SecretBlox's, so they are put back when it is undone)
+static const char* kExtraKeys[] = {"FFlagDebugGraphicsPreferVulkan", "FFlagDebugGraphicsPreferOpenGL", "FFlagDebugSkyGray"};
+typedef std::vector<std::pair<std::string, std::string>> Wanted;   // flag -> value; a flag not listed keeps its own
+static void Want(Wanted& w, const char* k, const char* v) {   // v nullptr: not SecretBlox's business after all
+    for (size_t i = 0; i < w.size(); i++)
+        if (w[i].first == k) {
+            if (v) w[i].second = v;
+            else w.erase(w.begin() + i);
+            return;
+        }
+    if (v) w.push_back({k, v});
+}
+static bool AdvAny() {
+    const Advanced& a = g_adv;
+    return a.renderer || a.detail || a.textures || a.msaa || a.grass || a.lod || a.voxel || a.sky;
+}
+// What SecretBlox wants in Sober's flags: the profile's (1-3; 4 = none), then the extra options (same as on Windows)
+static Wanted WantedFlags(int prof) {
+    Wanted w;
+    if (prof >= 1 && prof <= 3)
+        for (auto& d : kFlags)
+            if (d.val[prof - 1]) Want(w, d.key, d.val[prof - 1]);
+    const Advanced& a = g_adv;
+    if (a.renderer == 1) Want(w, "FFlagDebugGraphicsPreferVulkan", "true");
+    if (a.renderer == 2) Want(w, "FFlagDebugGraphicsPreferOpenGL", "true");
+    static const char* detail[5] = {nullptr, "3", "8", "14", "21"};
+    if (a.detail) Want(w, "DFIntDebugFRMQualityLevelOverride", detail[a.detail]);
+    static const char* tex[5] = {nullptr, "0", "1", "2", "3"};
+    if (a.textures) {
+        Want(w, "DFFlagTextureQualityOverrideEnabled", "true");
+        Want(w, "DFIntTextureQualityOverride", tex[a.textures]);
+    }
+    static const char* msaa[4] = {nullptr, "1", "2", "4"};
+    if (a.msaa) Want(w, "FIntDebugForceMSAASamples", msaa[a.msaa]);
+    if (a.grass) {
+        Want(w, "FIntGrassMovementReducedMotionFactor", a.grass >= 2 ? "0" : nullptr);
+        Want(w, "FIntFRMMinGrassDistance", a.grass == 3 ? "0" : nullptr);
+        Want(w, "FIntFRMMaxGrassDistance", a.grass == 3 ? "0" : nullptr);
+    }
+    if (a.lod) {
+        static const char* lod[4][4] = {{}, {"100", "75", "100", "150"}, {"500", "250", "500", "750"},
+                                        {"1000", "1000", "1000", "1000"}};
+        Want(w, "DFIntCSGLevelOfDetailSwitchingDistance", lod[a.lod][0]);
+        Want(w, "DFIntCSGLevelOfDetailSwitchingDistanceL12", lod[a.lod][1]);
+        Want(w, "DFIntCSGLevelOfDetailSwitchingDistanceL23", lod[a.lod][2]);
+        Want(w, "DFIntCSGLevelOfDetailSwitchingDistanceL34", lod[a.lod][3]);
+    }
+    if (a.voxel) Want(w, "DFFlagDebugPauseVoxelizer", "true");
+    if (a.sky) Want(w, "FFlagDebugSkyGray", "true");
+    return w;
+}
+
+// prof 1-3 writes that profile's flags (4: only the extra options); 0 puts the original values back. Everything else
+// in the file stays as it is.
 static bool ApplySober(int prof) {
     std::string path = SoberConfig(), bak = path + ".secretblox.bak", s, orig;
     if (!ReadFile(path, s)) { Log("optimizer: Sober's config.json not found (Sober not started yet?)"); return false; }
@@ -359,10 +452,16 @@ static bool ApplySober(int prof) {
     bool have = FindFflags(s, a, b, top);
     if (have && !ParseFlagObject(s.substr(a, b - a), f)) { Log("optimizer: cannot read Sober's fflags, left alone"); return false; }
     if (!have && top == std::string::npos) return false;
-    for (auto& d : kFlags) {
-        const char* v = prof ? d.val[prof - 1] : nullptr;
-        if (v) { std::string q = v; SetFlag(f, d.key, &q); }
-        else SetFlag(f, d.key, FindFlag(of, d.key));
+    Wanted want = prof ? WantedFlags(prof) : Wanted();
+    std::vector<const char*> keys;
+    for (auto& d : kFlags) keys.push_back(d.key);
+    for (auto k : kExtraKeys) keys.push_back(k);
+    for (auto k : keys) {
+        const std::string* v = nullptr;
+        for (auto& x : want)
+            if (x.first == k) v = &x.second;
+        if (v) SetFlag(f, k, v);
+        else SetFlag(f, k, FindFlag(of, k));
     }
     if (have) {
         s.replace(a, b - a, WriteFlagObject(f, "    "));
@@ -374,13 +473,13 @@ static bool ApplySober(int prof) {
     }
     bool ok = WriteFile(path, s);
     if (ok && !prof) unlink(bak.c_str());
-    Log("optimizer: Sober %s (%s)", prof ? "flags written" : "flags restored", prof ? ProfileName(prof) : "");
+    Log("optimizer: Sober %s (%s)", prof ? "flags written" : "flags restored", prof ? (prof == 4 ? "options only" : ProfileName(prof)) : "");
     return ok;
 }
 
 static int EffectiveProfile() { return g_profile == 0 ? g_tier : g_profile; }
 
-static void ApplyProfile() { ApplySober(EffectiveProfile() == 4 ? 0 : EffectiveProfile()); }
+static void ApplyProfile() { ApplySober(EffectiveProfile() == 4 && !AdvAny() ? 0 : EffectiveProfile()); }
 
 // ---------------------------------------------------------------- Wayland, EGL
 
@@ -1667,7 +1766,7 @@ static void EnsureLayer() {
         "    \"type\": \"GLOBAL\",\n"
         "    \"library_path\": \"" + so + "\",\n"
         "    \"api_version\": \"1.3.0\",\n"
-        "    \"implementation_version\": \"8\",\n"
+        "    \"implementation_version\": \"9\",\n"
         "    \"description\": \"SecretBlox motion blur for Roblox (Sober)\",\n"
         "    \"functions\": {\"vkNegotiateLoaderLayerInterfaceVersion\": \"vkNegotiateLoaderLayerInterfaceVersion\"},\n"
         "    \"disable_environment\": {\"SECRETBLOX_DISABLE\": \"1\"}\n"
@@ -1749,10 +1848,9 @@ static void OnMethod(GDBusConnection*, const gchar*, const gchar*, const gchar*,
         OnActive(s);
         g_dbus_method_invocation_return_value(inv, nullptr);
     } else if (!strcmp(method, "Reload")) {
-        int oldProfile = g_profile;
         std::string oldMode = g_mode;
         LoadConfig();
-        if (g_profile != oldProfile) ApplyProfile();
+        ApplyProfile();   // profile or extra options may have changed
         if (g_mode != oldMode) {
             Log("mode: %s", g_mode.c_str());
             if (!OverlayMode()) { g_win = ActiveWin(); UnloadKwinScript(); }
@@ -1788,7 +1886,11 @@ static void OnMethod(GDBusConnection*, const gchar*, const gchar*, const gchar*,
                                   "SecretBlox %s (%s mode)\nmotion blur: %s, trail %d%%\n%s\nprofile: %s (recommended: %s, graphics: %s)"),
                  VERSION, g_mode.c_str(), g_enabled ? TR("acceso", "on") : TR("spento", "off"), g_amountPct, where.c_str(),
                  ProfileName(g_profile), ProfileName(g_tier), g_gpuName.c_str());
-        g_dbus_method_invocation_return_value(inv, g_variant_new("(s)", b));
+        std::string text = b;
+        if (g_upd.build > SB_BUILD)
+            text += std::string(TR("\nnuova versione: ", "\nnew version: ")) + g_upd.version +
+                    TR(" (secretblox --update)", " (secretblox --update)");
+        g_dbus_method_invocation_return_value(inv, g_variant_new("(s)", text.c_str()));
     }
 }
 
@@ -1833,6 +1935,114 @@ static int FakeSober() {
     (void)name;
     while (wl_display_dispatch(g_dpy) >= 0) {}
     return 0;
+}
+
+// ---------------------------------------------------------------- updates
+// Every 6 hours (and a minute after start) SecretBlox reads version.txt, published on GitHub next to the downloads.
+// When its build number is higher it shows a notification once; "secretblox --update" (also in the app menu) downloads
+// the new SecretBlox-Linux.zip, checks it against the SHA-256 in version.txt and runs its install.sh.
+static const char kUpdInfoUrl[] = "https://github.com/SecretOfEternity/SecretBlox/releases/latest/download/version.txt";
+static const char kUpdZipUrl[] = "https://github.com/SecretOfEternity/SecretBlox/releases/latest/download/SecretBlox-Linux.zip";
+
+static std::string RunRead(const std::string& cmd) {
+    std::string out;
+    FILE* p = popen(cmd.c_str(), "r");
+    if (!p) return out;
+    char buf[4096];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof(buf), p)) > 0 && out.size() < 65536) out.append(buf, n);
+    pclose(p);
+    return out;
+}
+
+static bool FetchUpdInfo(UpdInfo& u) {
+    std::string t = RunRead(std::string("curl -fsSL --max-time 20 '") + kUpdInfoUrl + "' 2>/dev/null");
+    size_t pos = 0;
+    while (pos < t.size()) {
+        size_t e = t.find('\n', pos);
+        if (e == std::string::npos) e = t.size();
+        std::string line = t.substr(pos, e - pos);
+        pos = e + 1;
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+        size_t eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        std::string k = line.substr(0, eq), v = line.substr(eq + 1);
+        if (k == "build") u.build = ToInt(v.c_str());
+        else if (k == "version") u.version = v;
+        else if (k == "linux_sha256") u.linuxSha = v;
+    }
+    return u.build > 0 && !u.version.empty();
+}
+
+static gboolean UpdateFound(gpointer data) {
+    UpdInfo* u = (UpdInfo*)data;
+    g_upd = *u;
+    delete u;
+    std::string seenPath = g_cfgDir + "/update-seen", seen;
+    ReadFile(seenPath, seen);
+    if (ToInt(seen.c_str()) != g_upd.build) {
+        WriteFile(seenPath, std::to_string(g_upd.build) + "\n");
+        std::string msg = std::string(TR("SecretBlox ", "SecretBlox ")) + g_upd.version +
+                          TR(" è uscito. Per aggiornare: menu delle applicazioni, tasto destro su SecretBlox > Aggiorna "
+                             "(oppure secretblox --update).",
+                             " is out. To update: application menu, right-click SecretBlox > Update (or secretblox --update).");
+        Notify(msg.c_str());
+    }
+    return G_SOURCE_REMOVE;
+}
+
+static gboolean CheckUpdate(gpointer) {
+    if (!g_updCheck) return G_SOURCE_CONTINUE;
+    std::thread([] {
+        UpdInfo u;
+        if (FetchUpdInfo(u)) {
+            Log("update check: published build %d (%s), this is %d", u.build, u.version.c_str(), SB_BUILD);
+            if (u.build > SB_BUILD) g_idle_add(UpdateFound, new UpdInfo(u));
+        } else {
+            Log("update check: no answer (offline, or curl missing?)");
+        }
+    }).detach();
+    return G_SOURCE_CONTINUE;
+}
+static gboolean FirstUpdateCheck(gpointer) {
+    CheckUpdate(nullptr);
+    g_timeout_add_seconds(6 * 3600, CheckUpdate, nullptr);
+    return G_SOURCE_REMOVE;
+}
+
+// "secretblox --update": download, check, install (install.sh replaces the program and starts it again)
+static int SelfUpdate() {
+    UpdInfo u;
+    if (!FetchUpdInfo(u)) {
+        printf("%s\n", TR("Non riesco a leggere la versione su GitHub (internet? curl?).", "Cannot read the version on GitHub (internet? curl?)."));
+        Notify(TR("Aggiornamento non riuscito: niente internet o manca curl.", "Update failed: no internet, or curl is missing."));
+        return 1;
+    }
+    if (u.build <= SB_BUILD) {
+        printf(TR("Hai già l'ultima versione (%s).\n", "You already have the latest version (%s).\n"), VERSION);
+        Notify(TR("SecretBlox è già aggiornato.", "SecretBlox is up to date."));
+        return 0;
+    }
+    char dir[] = "/tmp/secretblox-update-XXXXXX";
+    if (!mkdtemp(dir)) return 1;
+    std::string d = dir;
+    printf(TR("Scarico SecretBlox %s...\n", "Downloading SecretBlox %s...\n"), u.version.c_str());
+    std::string cmd = "cd '" + d + "' && curl -fsSL --max-time 300 -o s.zip '" + kUpdZipUrl + "'";
+    bool ok = system(cmd.c_str()) == 0;
+    if (ok && !u.linuxSha.empty()) {
+        std::string sum = RunRead("sha256sum '" + d + "/s.zip'");
+        ok = sum.compare(0, u.linuxSha.size(), u.linuxSha) == 0;
+        if (!ok) printf("%s\n", TR("Il file scaricato non corrisponde: non lo installo.", "The downloaded file does not match: not installing it."));
+    }
+    if (ok) {
+        cmd = "cd '" + d + "' && (unzip -q s.zip || bsdtar -xf s.zip || python3 -m zipfile -e s.zip .) >/dev/null 2>&1 && "
+              "sh SecretBlox-Linux/install.sh";
+        ok = system(cmd.c_str()) == 0;
+    }
+    if (system(("rm -rf '" + d + "'").c_str())) {}
+    Notify(ok ? TR("SecretBlox aggiornato. Riapri Sober se è aperto.", "SecretBlox updated. Reopen Sober if it is open.")
+              : TR("Aggiornamento non riuscito: riprova o scarica lo zip da GitHub.", "Update failed: try again or download the zip from GitHub."));
+    return ok ? 0 : 1;
 }
 
 // ---------------------------------------------------------------- main
@@ -1914,7 +2124,7 @@ int main(int argc, char** argv) {
             Notify((std::string(TR("Profilo: ", "Profile: ")) + ProfileName(g_profile) +
                     TR(". Vale dal prossimo avvio di Sober.", ". It applies the next time Sober starts.")).c_str());
             if (SendCommand("Reload", false)) {   // not running: apply it here
-                if (g_profile == 4) ApplySober(0);
+                if (g_profile == 4) ApplySober(AdvAny() ? 4 : 0);
                 else if (g_profile) ApplySober(g_profile);
                 else printf("%s\n", TR("Il profilo automatico viene applicato al prossimo avvio di SecretBlox.",
                                         "The automatic profile is applied the next time SecretBlox starts."));
@@ -1923,6 +2133,7 @@ int main(int argc, char** argv) {
         }
         if (a == "--restore") {
             g_profile = 4;
+            g_adv = Advanced();   // the extra options go too
             SaveConfig();
             SendCommand("Reload", false);
             ApplySober(0);
@@ -1948,6 +2159,23 @@ int main(int argc, char** argv) {
             SendCommand("Reload", false);
             return 0;
         }
+        if (a == "--update") return SelfUpdate();
+        if (a == "--set" && i + 1 < argc) {   // name=value of an extra option (see the config file)
+            std::string kv = argv[++i];
+            size_t eq = kv.find('=');
+            if (eq == std::string::npos) { printf("--set name=value\n"); return 1; }
+            std::string k = kv.substr(0, eq), v = kv.substr(eq + 1);
+            std::string cfg;
+            ReadFile(g_cfgPath, cfg);
+            cfg += "\n" + k + "=" + v + "\n";   // read last, so it wins; SaveConfig tidies the file
+            WriteFile(g_cfgPath, cfg);
+            LoadConfig();
+            SaveConfig();
+            printf(TR("Fatto: %s. Vale dalla prossima volta che apri Sober.\n", "Done: %s. It takes effect the next time you open Sober.\n"),
+                   kv.c_str());
+            if (SendCommand("Reload", false) != 0 && g_profile != 0) ApplyProfile();   // not running (auto waits for it)
+            return 0;
+        }
         if (a == "--install-layer") { EnsureLayer(); return 0; }
         if (a == "--remove-layer") { RemoveLayer(); return 0; }
         if (a == "--test-source") g_testSource = true;
@@ -1962,6 +2190,8 @@ int main(int argc, char** argv) {
                       "  secretblox --restore     rimette le FastFlag originali di Sober\n"
                       "  secretblox --mode vulkan|overlay   vulkan = dentro Sober (consigliato)\n"
                       "  secretblox --language auto|it|en\n"
+                      "  secretblox --set nome=valore   altre opzioni di ottimizzazione (vedi config.ini)\n"
+                      "  secretblox --update      scarica e installa la nuova versione\n"
                       "  secretblox --status      cosa sta facendo\n"
                       "  secretblox --quit        lo chiude\n",
                       "SecretBlox %s for Linux (Sober)\n"
@@ -1972,6 +2202,8 @@ int main(int argc, char** argv) {
                       "  secretblox --restore     puts Sober's original FastFlags back\n"
                       "  secretblox --mode vulkan|overlay   vulkan = inside Sober (recommended)\n"
                       "  secretblox --language auto|it|en\n"
+                      "  secretblox --set name=value   more optimization options (see config.ini)\n"
+                      "  secretblox --update      downloads and installs the new version\n"
                       "  secretblox --status      what it is doing\n"
                       "  secretblox --quit        closes it\n"), VERSION);
             return 0;
@@ -2026,6 +2258,7 @@ int main(int argc, char** argv) {
         if (g_testSource) g_timeout_add(16, TestTick, nullptr);
     }
     g_timeout_add_seconds(5, WatchLayer, nullptr);
+    g_timeout_add_seconds(60, FirstUpdateCheck, nullptr);
     g_timeout_add(50, ClearStale, nullptr);
     g_main_loop_run(g_loopMain);
 

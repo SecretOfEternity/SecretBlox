@@ -4,7 +4,7 @@ ManifestDPIAware true
 SetCompressor /SOLID lzma
 
 !define APPNAME "SecretBlox"
-!define VERSION "1.8 alpha"
+!define VERSION "1.9 alpha"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\SecretBlox"
 
 Name "${APPNAME}"
@@ -15,7 +15,7 @@ RequestExecutionLevel user
 BrandingText "SecretBlox ${VERSION}"
 SetFont "Comic Sans MS" 9
 
-VIProductVersion "1.8.0.0"
+VIProductVersion "1.9.0.0"
 VIAddVersionKey "ProductName" "SecretBlox"
 VIAddVersionKey "FileDescription" "SecretBlox Setup"
 VIAddVersionKey "FileVersion" "${VERSION}"
@@ -25,6 +25,11 @@ VIAddVersionKey "LegalCopyright" "SecretBlox"
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 !include "Sections.nsh"
+!include "FileFunc.nsh"
+
+; 1 when started by SecretBlox's own updater ("SecretBlox-Setup.exe /update"): no questions, the earlier choices stay,
+; and SecretBlox starts again at the end
+Var IsUpdate
 
 !define MUI_ICON "art\icon.ico"
 !define MUI_UNICON "art\icon.ico"
@@ -94,9 +99,6 @@ LangString SecAutostartName ${LANG_ITALIAN} "Avvia SecretBlox con Windows"
 LangString UninstallLink ${LANG_ENGLISH} "Uninstall SecretBlox"
 LangString UninstallLink ${LANG_ITALIAN} "Disinstalla SecretBlox"
 
-Function .onInit
-  !insertmacro MUI_LANGDLL_DISPLAY
-FunctionEnd
 
 Function un.onInit
   !insertmacro MUI_UNGETLANGUAGE
@@ -134,11 +136,13 @@ Section "$(SecMainName)" SecMain
   CreateShortcut "$SMPROGRAMS\SecretBlox\SecretBlox.lnk" "$INSTDIR\SecretBlox.exe" "/settings" "$INSTDIR\SecretBlox.exe" 0
   CreateShortcut "$SMPROGRAMS\SecretBlox\$(UninstallLink).lnk" "$INSTDIR\Uninstall SecretBlox.exe"
   WriteRegStr HKCU "Software\SecretBlox" "InstallDir" "$INSTDIR"
-  ; the program speaks the language chosen here (it can be changed in its settings)
-  ${If} $LANGUAGE == ${LANG_ITALIAN}
-    WriteINIStr "$INSTDIR\SecretBlox.ini" "blur" "language" "1"
-  ${Else}
-    WriteINIStr "$INSTDIR\SecretBlox.ini" "blur" "language" "2"
+  ; the program speaks the language chosen here (it can be changed in its settings; an update keeps it)
+  ${If} $IsUpdate != 1
+    ${If} $LANGUAGE == ${LANG_ITALIAN}
+      WriteINIStr "$INSTDIR\SecretBlox.ini" "blur" "language" "1"
+    ${Else}
+      WriteINIStr "$INSTDIR\SecretBlox.ini" "blur" "language" "2"
+    ${EndIf}
   ${EndIf}
   ; Settings > Apps > Installed apps
   WriteRegStr HKCU "${UNINSTKEY}" "DisplayName" "SecretBlox"
@@ -167,6 +171,38 @@ Section "-autostart off" SecAutostartOff
     WriteINIStr "$INSTDIR\SecretBlox.ini" "blur" "autostart" "0"
   ${EndIf}
 SectionEnd
+
+Section "-start again after an update" SecRestart
+  ${If} $IsUpdate == 1
+    Exec '"$INSTDIR\SecretBlox.exe"'
+  ${EndIf}
+SectionEnd
+
+Function .onInit
+  ${GetParameters} $R0
+  ClearErrors
+  ${GetOptions} $R0 "/update" $R1
+  ${IfNot} ${Errors}
+    StrCpy $IsUpdate 1
+    SetSilent silent
+    ; the choices of the first installation: start with Windows, desktop shortcut, language
+    ReadINIStr $R2 "$INSTDIR\SecretBlox.ini" "blur" "autostart"
+    ${If} $R2 == "0"
+      !insertmacro UnselectSection ${SecAutostart}
+    ${EndIf}
+    ${IfNot} ${FileExists} "$DESKTOP\SecretBlox.lnk"
+      !insertmacro UnselectSection ${SecDesktop}
+    ${EndIf}
+    ReadINIStr $R2 "$INSTDIR\SecretBlox.ini" "blur" "language"
+    ${If} $R2 == "1"
+      StrCpy $LANGUAGE ${LANG_ITALIAN}
+    ${Else}
+      StrCpy $LANGUAGE ${LANG_ENGLISH}
+    ${EndIf}
+    Return
+  ${EndIf}
+  !insertmacro MUI_LANGDLL_DISPLAY
+FunctionEnd
 
 Section "Uninstall"
   !insertmacro CloseSecretBlox

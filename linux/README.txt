@@ -41,6 +41,8 @@ From the terminal:
   secretblox --status        what it is doing
   secretblox --restore       puts Sober's original FastFlags back
   secretblox --language it   Italian texts        (en = English, auto = like the system)
+  secretblox --set grass=3   one more option (see "More options" below)
+  secretblox --update        downloads and installs the new version
 (if the terminal cannot find the command, use ~/.local/bin/secretblox)
 
 
@@ -57,6 +59,28 @@ starts. "Leave Sober alone" (--profile none) does not touch Sober at all.
 Note: on a strong PC that already runs at maximum, FPS will not go up: in 2025
 Roblox blocked the flags that unlocked more FPS. For more FPS choose
 "Max performance" (simpler graphics).
+
+
+MORE OPTIONS (since 1.9)
+On top of the profile you can choose some things yourself, with
+secretblox --set name=value  (0 = automatic, the profile decides). They apply the
+next time Sober starts.
+  detail=1..4     graphics detail: 1 low (more FPS) ... 4 highest
+  textures=1..4   textures: 1 low (less video memory) ... 4 highest
+  msaa=1..3       anti-aliasing: 1 off (more FPS), 2 = 2x, 3 = 4x
+  grass=1..3      grass: 1 as in the game, 2 still, 3 no grass (more FPS)
+  lod=1..3        detail distance: 1 near (more FPS) ... 3 far
+  voxel=1         simpler lighting (more FPS on weak PCs)
+  sky=1           plain grey sky (more FPS on weak PCs)
+  renderer=vulkan graphics engine (opengl exists, but without Vulkan there is no motion blur)
+They are all explained in ~/.config/secretblox/config.ini. "--restore" removes these too.
+
+
+UPDATES (since 1.9)
+SecretBlox checks by itself whether GitHub has a new version (at start and every
+6 hours) and tells you with a notification. To update: application menu ->
+right-click SecretBlox -> "Update SecretBlox" (or  secretblox --update).
+It needs curl (almost always there). No notices:  secretblox --set update_check=0
 
 
 UNINSTALLING

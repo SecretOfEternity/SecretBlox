@@ -76,17 +76,28 @@ jobs:
     needs: [windows, linux, mac]
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v4
+      - name: Check that every part says the same version
+        run: sh tools/check-version.sh
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
+      - name: Write version.txt (read by the update check of the installed programs)
+        run: |
+          cp VERSION dist/version.txt
+          echo "setup_sha256=$(sha256sum dist/SecretBlox-Setup.exe | cut -d' ' -f1)" >> dist/version.txt
+          echo "linux_sha256=$(sha256sum dist/SecretBlox-Linux.zip | cut -d' ' -f1)" >> dist/version.txt
+          echo "mac_sha256=$(sha256sum dist/SecretBlox-Mac.zip | cut -d' ' -f1)" >> dist/version.txt
+          cat dist/version.txt
       - name: Publish the downloads
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -la dist
+          title="SecretBlox $(sed -n 's/^version=//p' VERSION)"
           gh release delete latest --cleanup-tag --yes -R "$GITHUB_REPOSITORY" || true
           gh release create latest -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
-            --title "SecretBlox 1.8 alpha" \
+            --title "$title" \
             --notes "Download the file for your system: SecretBlox-Setup.exe (Windows), SecretBlox-Mac.zip (Mac), SecretBlox-Linux.zip (Linux, Sober). Instructions are on the main page. / Scarica il file per il tuo sistema; le istruzioni sono nella pagina principale." \
-            dist/SecretBlox-Setup.exe dist/SecretBlox-Mac.zip dist/SecretBlox-Linux.zip
+            dist/SecretBlox-Setup.exe dist/SecretBlox-Mac.zip dist/SecretBlox-Linux.zip dist/version.txt

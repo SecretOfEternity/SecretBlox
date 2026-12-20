@@ -4,7 +4,7 @@
 
 <h1 align="center">SecretBlox <sup>alpha</sup></h1>
 
-<p align="center"><b>Alpha (1.8):</b> funziona, ma è ancora in prova e può mostrare dei glitch. Su Windows e Mac, sui PC poco potenti (giochi sotto i 50 FPS circa), il blur si abbassa da solo, perché viene disegnato con un fotogramma di ritardo e mostrerebbe una seconda copia spostata della scena.</p>
+<p align="center"><b>Alpha (1.9):</b> funziona, ma è ancora in prova e può mostrare dei glitch. Su Windows e Mac, sui PC poco potenti (giochi sotto i 50 FPS circa), il blur si abbassa da solo, perché viene disegnato con un fotogramma di ritardo e mostrerebbe una seconda copia spostata della scena.</p>
 
 <p align="center">
   Motion blur vero per Roblox e ottimizzazione automatica, per Windows, Mac e Linux.<br>
@@ -23,6 +23,8 @@
 
 - **Motion blur in gioco**: quando ti muovi o giri la telecamera, quello che si muove viene sfocato nella sua direzione di movimento. HUD, chat e tutto ciò che sta fermo restano nitidi, e anche pioggia, particelle ed effetti che si muovono per conto loro. Recinzioni, muri di mattoni, erba, fumo e scintille non si spezzano più a blocchi: il movimento complessivo della telecamera guida la stima. Si accende da solo quando giochi.
 - **Ottimizzazione di Roblox** (Windows e Linux): guarda il tuo PC e sceglie il profilo giusto, da *Qualità massima* (texture più nitide, senza perdere FPS) a *Prestazioni massime* per i PC deboli. Usa solo FastFlag permesse da Roblox, quindi non rischi ban, e prima di cambiare qualcosa fa sempre una copia. Con "Ripristina originali" torna tutto com'era.
+- **Altre opzioni** (Windows e Linux, dalla 1.9): oltre al profilo puoi scegliere dettaglio grafico, texture, anti-aliasing, erba, distanza dei dettagli, luci più semplici, cielo semplice, motore grafico e, su Windows, il limite di FPS di Roblox e la scheda video veloce sui portatili che ne hanno due.
+- **Aggiornamenti automatici** (dalla 1.9): SecretBlox ti avvisa quando esce una nuova versione. Su Windows la installi con un clic e le tue impostazioni restano; su Linux è una voce del menu; su Mac il menu apre il nuovo download.
 - **Italiano e inglese**: segue la lingua del sistema, e la puoi cambiare nelle impostazioni.
 
 | | Windows | Mac | Linux |
@@ -38,7 +40,7 @@
 2. Se compare "Windows ha protetto il PC", premi **Ulteriori informazioni → Esegui comunque** (succede con i programmi senza firma a pagamento).
 3. Scegli la lingua e segui l'installazione. Non servono permessi da amministratore.
 
-SecretBlox resta vicino all'orologio: clic sull'icona per le impostazioni (intensità del blur, profilo, lingua, avvio con Windows), tasto destro per il menu. **Ctrl+Alt+B** accende e spegne il blur. Se usi Froststrap o Bloxstrap, il profilo vale dal prossimo avvio di Roblox.
+SecretBlox resta vicino all'orologio: clic sull'icona per le impostazioni (intensità del blur, profilo, lingua, avvio con Windows), tasto destro per il menu. **Ctrl+Alt+B** accende e spegne il blur. In **Altre opzioni…** nelle impostazioni trovi le scelte di ottimizzazione in più; quando esce una nuova versione, nelle impostazioni compare il pulsante **Aggiorna**. Se usi Froststrap o Bloxstrap, il profilo vale dal prossimo avvio di Roblox.
 
 ## Mac
 
@@ -55,7 +57,7 @@ SecretBlox vive nella barra dei menu in alto a destra e parte da solo a ogni acc
 2. Apri un terminale nella cartella e scrivi `sh install.sh`. Non serve la password.
 3. Se Sober era aperto, riaprilo. Non c'è altro da scegliere: il blur viene calcolato dentro le immagini di Sober (un livello Vulkan, come MangoHud), quindi niente ritardo e niente sopra il gioco.
 
-Nel menu delle applicazioni trovi **SecretBlox**: un clic accende o spegne il blur, il tasto destro apre profili, ripristino e disinstallazione. Tutti i dettagli sono in `LEGGIMI.txt` (italiano) e `README.txt` (inglese).
+Nel menu delle applicazioni trovi **SecretBlox**: un clic accende o spegne il blur, il tasto destro apre profili, aggiornamento, ripristino e disinstallazione. Opzioni in più: `secretblox --set nome=valore` (per esempio `grass=3`). Tutti i dettagli sono in `LEGGIMI.txt` (italiano) e `README.txt` (inglese).
 
 ---
 

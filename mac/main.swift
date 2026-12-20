@@ -13,6 +13,10 @@ import ScreenCaptureKit
 import ServiceManagement
 
 let robloxBundleIDs: Set<String> = ["com.roblox.RobloxPlayer"]
+let sbBuild = 19              // decides which version is newer (compared with version.txt on GitHub)
+let sbVersion = "1.9 alpha"
+let updInfoURL = URL(string: "https://github.com/SecretOfEternity/SecretBlox/releases/latest/download/version.txt")!
+let updZipURL = URL(string: "https://github.com/SecretOfEternity/SecretBlox/releases/latest/download/SecretBlox-Mac.zip")!
 let maxCaptureSide: CGFloat = 2560
 
 // MARK: - Log
@@ -753,7 +757,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, SCStre
     }
 
     func applicationDidFinishLaunching(_ note: Notification) {
-        log("SecretBlox 1.8 alpha started (macOS \(ProcessInfo.processInfo.operatingSystemVersionString))")
+        log("SecretBlox \(sbVersion) started (macOS \(ProcessInfo.processInfo.operatingSystemVersionString))")
         renderer = Renderer()
         if renderer == nil { statusText = T("Errore: Metal non disponibile", "Error: Metal not available") }
 
@@ -788,6 +792,68 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, SCStre
 
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(timer!, forMode: .common)
+
+        // new versions: a minute after start, then every 6 hours
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in self?.checkUpdate() }
+        updTimer = Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { [weak self] _ in self?.checkUpdate() }
+    }
+
+    // MARK: updates
+    // version.txt (published on GitHub next to the downloads) says the newest build; when it is newer than this one,
+    // the menu gets "Update to X…" and a notice appears once. The update itself is the new zip, opened in the browser.
+
+    var updTimer: Timer?
+    var updVersion: String?   // newer version available
+
+    func checkUpdate() {
+        guard Settings.d.object(forKey: "updateCheck") as? Bool ?? true else { return }
+        var req = URLRequest(url: updInfoURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+        req.setValue("SecretBlox/\(sbBuild)", forHTTPHeaderField: "User-Agent")
+        URLSession.shared.dataTask(with: req) { [weak self] data, resp, _ in
+            guard let data = data, (resp as? HTTPURLResponse)?.statusCode == 200,
+                  let text = String(data: data, encoding: .utf8) else {
+                log("update check: no answer")
+                return
+            }
+            var build = 0
+            var version = ""
+            for line in text.split(whereSeparator: { $0 == "\n" || $0 == "\r" }) {
+                let kv = line.split(separator: "=", maxSplits: 1).map(String.init)
+                if kv.count != 2 { continue }
+                if kv[0] == "build" { build = Int(kv[1].trimmingCharacters(in: .whitespaces)) ?? 0 }
+                if kv[0] == "version" { version = kv[1].trimmingCharacters(in: .whitespaces) }
+            }
+            log("update check: published build \(build) (\(version)), this is \(sbBuild)")
+            guard build > sbBuild, !version.isEmpty else { return }
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.updVersion = version
+                self.buildMenu()
+                if Settings.d.integer(forKey: "updateSeen") != build {
+                    Settings.d.set(build, forKey: "updateSeen")
+                    self.announceUpdate(version)
+                }
+            }
+        }.resume()
+    }
+
+    func announceUpdate(_ version: String) {
+        NSApp.activate(ignoringOtherApps: true)
+        let a = NSAlert()
+        a.messageText = T("È uscito SecretBlox \(version)", "SecretBlox \(version) is out")
+        a.informativeText = T("Scarico il nuovo zip? Poi apri l'app dentro lo zip e spostala in Applicazioni al posto della vecchia (chiudi prima SecretBlox dal menu).",
+                              "Download the new zip? Then open the app inside it and move it to Applications in place of the old one (quit SecretBlox from its menu first).")
+        a.addButton(withTitle: T("Scarica", "Download"))
+        a.addButton(withTitle: T("Più tardi", "Later"))
+        if a.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.open(updZipURL) }
+    }
+
+    @objc func downloadUpdate() { NSWorkspace.shared.open(updZipURL) }
+
+    @objc func toggleUpdateCheck() {
+        let on = Settings.d.object(forKey: "updateCheck") as? Bool ?? true
+        Settings.d.set(!on, forKey: "updateCheck")
+        if !on { checkUpdate() }
     }
 
     // MARK: menu
@@ -804,12 +870,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, SCStre
 
     func buildMenu() {
         menu.removeAllItems()
-        let title = item("SecretBlox 1.8 alpha", nil, bold: true)
+        let title = item("SecretBlox \(sbVersion)", nil, bold: true)
         title.isEnabled = false
         menu.addItem(title)
         let st = item(statusText, nil)
         st.isEnabled = false
         menu.addItem(st)
+        if let v = updVersion {
+            menu.addItem(item(T("Aggiorna a \(v)…", "Update to \(v)…"), #selector(downloadUpdate), bold: true))
+        }
         menu.addItem(.separator())
 
         let on = item(T("Motion blur acceso", "Motion blur on"), #selector(toggleBlur), key: "b")
@@ -845,6 +914,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, SCStre
         let login = item(T("Avvia all'accesso", "Open at login"), #selector(toggleLogin))
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         menu.addItem(login)
+        let upd = item(T("Avvisami delle nuove versioni", "Tell me about new versions"), #selector(toggleUpdateCheck))
+        upd.state = (Settings.d.object(forKey: "updateCheck") as? Bool ?? true) ? .on : .off
+        menu.addItem(upd)
         menu.addItem(langItem)
         menu.addItem(item(T("Apri il diario (log)", "Open the log"), #selector(openLog)))
         menu.addItem(.separator())
