@@ -525,9 +525,9 @@ final class Renderer {
         if layer.device == nil { layer.device = device }
         if layer.drawableSize != size { layer.drawableSize = size }
 
-        let now = CACurrentMediaTime()
-        if hasPrev && lastT > 0 && testTarget == nil { dtAvg += (min(max(now - lastT, 1.0 / 500), 1.0 / 15) - dtAvg) * 0.2 }
-        lastT = now
+        let tNow = CACurrentMediaTime()
+        if hasPrev && lastT > 0 && testTarget == nil { dtAvg += (min(max(tNow - lastT, 1.0 / 500), 1.0 / 15) - dtAvg) * 0.2 }
+        lastT = tNow
         if let enc = cb.makeComputeCommandEncoder() {
             enc.setTexture(cur, index: 0)
             enc.setTexture(lumaCur, index: 1)
