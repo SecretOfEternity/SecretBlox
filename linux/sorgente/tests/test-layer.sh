@@ -20,7 +20,7 @@ weston --backend=headless-backend.so --socket=wl-test --width=800 --height=600 -
 W=$!
 sleep 3
 ICD=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)
-WAYLAND_DISPLAY=wl-test VK_ICD_FILENAMES="$ICD" SECRETBLOX_DUMP=40 timeout 120 vkcube-wayland --c 80 > "$T/vkcube.log" 2>&1 || true
+WAYLAND_DISPLAY=wl-test VK_ICD_FILENAMES="$ICD" SECRETBLOX_DUMP=40 SECRETBLOX_TEST_DT=0.008333 timeout 120 vkcube-wayland --c 80 > "$T/vkcube.log" 2>&1 || true
 kill $W 2>/dev/null || true
 echo "--- layer log"; cat "$XDG_DATA_HOME/secretblox/layer.log" || true
 python3 - "$XDG_DATA_HOME/secretblox" <<'PY'

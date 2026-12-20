@@ -8,7 +8,7 @@ T=$(cd "$(dirname "$0")" && pwd)
 W=$(mktemp -d)
 c++ -std=c++17 -O2 -w "$T/vkharness.cpp" -o "$W/vkharness" -lvulkan
 python3 "$T/scenes.py" "$W"
-export XDG_DATA_HOME="$W/data"
+export XDG_DATA_HOME="$W/data" SECRETBLOX_TEST_DT=0.008333   # a fixed 120 FPS, so the trail length does not depend on this machine
 mkdir -p "$XDG_DATA_HOME/secretblox"
 ICD=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json 2>/dev/null | head -1)
 [ -n "$ICD" ] && export VK_ICD_FILENAMES="$ICD"

@@ -110,6 +110,7 @@ static int IniInt(const WCHAR* key, int def) {   // also writes the default when
 }
 
 static int Clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+static double Clamp(double v, double lo, double hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 static void LoadSettings() {
     swprintf_s(g_iniPath, L"%sSecretBlox.ini", g_dir);
@@ -255,7 +256,8 @@ cbuffer C : register(b0) {
     float lambda;     // block matching: cost of a vector away from the predicted one
     float seed;       // changes every frame (noise for the blur samples)
     float level;      // size factor of this level against the 1/4-size motion field (1, 2, 4, 8)
-    float3 pad;
+    float fade;       // 1, or less while the blur cannot keep up with the game (a late blur would not match it)
+    float2 pad;
 };
 
 float4 VS(uint id : SV_VertexID) : SV_Position {
@@ -692,7 +694,7 @@ float4 Composite(float4 pos : SV_Position) : SV_Target {
     d = max(d, abs(t0.Load(int3(ip + int2(0, 2), 0)).rgb - t1.Load(int3(ip + int2(0, 2), 0)).rgb));
     d = max(d, abs(t0.Load(int3(ip - int2(0, 2), 0)).rgb - t1.Load(int3(ip - int2(0, 2), 0)).rgb));
     float moving = saturate(max(d.r, max(d.g, d.b)) * 25.0 - 0.1);   // the HUD and still things: 0
-    float a = saturate((len - 1.0) * 0.5) * moving;
+    float a = saturate((len - 1.0) * 0.5) * moving * fade;
     if (a < 0.004) return float4(0, 0, 0, 0);
     // this pixel: did it come from where the motion says? (best of 5 nearby positions: tolerates small errors)
     float2 back = vf * inv;
@@ -741,7 +743,15 @@ static const char* kPsNames[PS_COUNT] = {"LumaFromColor", "LumaDown",     "LumaS
                                          "GlobalSum",     "GlobalPick",   "MotionCoarse", "MotionRefine", "MotionFine",
                                          "Median",        "Smooth",       "Steady",     "Dilate",    "Composite"};
 
-struct Params { float srcW, srcH, dstW, dstH, amount, maxLen, lambda, seed, level, pad[3]; };
+struct Params { float srcW, srcH, dstW, dstH, amount, maxLen, lambda, seed, level, fade, pad[2]; };
+
+// Adapting to the game, frame by frame:
+// - the trail follows the camera's speed, not the frame rate: the motion between two pictures is scaled to the time
+//   between them (a 1/120 s "shutter" at 100%), so the blur looks the same at 60, 126 or 240 FPS and does not get
+//   long and smeary when the game slows down or a picture is skipped;
+// - when the GPU is so busy with the game that the blur comes out late, it fades out instead of drawing pictures that
+//   no longer match the game underneath (that looks like a glitch), and comes back as soon as it keeps up.
+static float g_amountScale = 1.0f, g_fade = 1.0f;
 
 struct Gpu {
     HMONITOR monitor = nullptr;
@@ -769,6 +779,8 @@ struct Gpu {
     double gpuMs = 0;
     int gpuN = 0;
     unsigned repeats = 0;             // repeated pictures skipped
+    LONGLONG lastPicture = 0;         // when the last processed picture was shown on the desktop (QPC)
+    double dtAvg = 1.0 / 120, spanAvg = 0;   // time between pictures, GPU time of the blur (smoothed, seconds)
     Tex gmv[2];                       // that motion: the best shift and how sure it is (this frame's, the last one's)
     Tex motion[LEVELS], med, smooth;  // motion at each level, cleaned, smoothed
     Tex fin[2];                       // steadied over time: this frame's and the previous one's
@@ -838,6 +850,9 @@ static void FreeGpu() {
     Release(g.dev);
     g.monitor = nullptr;
     g.havePrev = false;
+    g.lastPicture = 0;
+    g.spanAvg = 0;
+    g_fade = 1.0f;
 }
 
 static ID3DBlob* Compile(D3DCompile_t compile, const char* entry, const char* profile) {
@@ -940,7 +955,9 @@ static bool InitGpu(HMONITOR mon) {
         g.dev->QueryInterface(__uuidof(IDXGIDevice1), (void**)&dxgiDev);
         if (!dxgiDev) break;
         dxgiDev->SetMaximumFrameLatency(1);   // never queue frames: every one shown as soon as it is ready
-        dxgiDev->SetGPUThreadPriority(7);     // ahead of the game's work, so the blur is never late
+        HRESULT pr = dxgiDev->SetGPUThreadPriority(7);   // ahead of the game's work, so the blur is never late
+        if (FAILED(pr)) pr = dxgiDev->SetGPUThreadPriority(0);
+        Log("InitGpu: GPU priority %s", SUCCEEDED(pr) ? "raised" : "normal");
         DXGI_OUTDUPL_DESC dd;
         g.dupl->GetDesc(&dd);
         if (dd.Rotation != DXGI_MODE_ROTATION_IDENTITY && dd.Rotation != DXGI_MODE_ROTATION_UNSPECIFIED) {
@@ -1070,8 +1087,8 @@ static bool InitGpu(HMONITOR mon) {
 static void Pass(ID3D11RenderTargetView* rtv, int dw, int dh, int ps, ID3D11ShaderResourceView* a,
                  ID3D11ShaderResourceView* b, ID3D11ShaderResourceView* c, int sw, int sh,
                  ID3D11ShaderResourceView* d = nullptr, float level = 1) {
-    Params p = {(float)sw, (float)sh, (float)dw, (float)dh, g_amountPct / 100.0f, (float)g_maxBlurPx, 0.004f,
-                (float)(g.frameNo % 64) * 7.31f, level, {0, 0, 0}};
+    Params p = {(float)sw, (float)sh, (float)dw, (float)dh, g_amountPct / 100.0f * g_amountScale, (float)g_maxBlurPx, 0.004f,
+                (float)(g.frameNo % 64) * 7.31f, level, g_fade, {0, 0}};
     g.ctx->UpdateSubresource(g.cb, 0, nullptr, &p, 0, 0);
     ID3D11ShaderResourceView* none[4] = {};
     g.ctx->PSSetShaderResources(0, 4, none);   // a picture drawn into must not be bound for reading
@@ -1245,6 +1262,7 @@ static bool Step(UINT timeoutMs) {
     g.dupl->ReleaseFrame();
     if (!newPicture) return true;
     g.frameNo++;
+    LONGLONG shownAt = fi.LastPresentTime.QuadPart;
 
     // how long the GPU takes for the whole blur: timestamps around it, read a few frames later (no waiting)
     int qi = g.tqNext;
@@ -1262,8 +1280,10 @@ static bool Step(UINT timeoutMs) {
             g.ctx->GetData(g.tq[qi][1], &b, sizeof(b), D3D11_ASYNC_GETDATA_DONOTFLUSH) == S_OK &&
             g.ctx->GetData(g.tq[qi][2], &e, sizeof(e), D3D11_ASYNC_GETDATA_DONOTFLUSH) == S_OK && !dj.Disjoint &&
             dj.Frequency && e > b) {
-            g.gpuMs += (e - b) * 1000.0 / dj.Frequency;
+            double span = (e - b) / (double)dj.Frequency;
+            g.gpuMs += span * 1000.0;
             g.gpuN++;
+            g.spanAvg += (span - g.spanAvg) * 0.25;
         }
     }
     bool timing = g.tq[qi][0] && g.tq[qi][1] && g.tq[qi][2];
@@ -1293,6 +1313,18 @@ static bool Step(UINT timeoutMs) {
         }
     }
     Pass(g.soft[L], PS_LUMA_SOFT, &g.luma[L][0], nullptr, nullptr);
+
+    // a new picture: how long since the last one, and is the blur keeping up?
+    if (g.havePrev && g.lastPicture && shownAt > g.lastPicture) {
+        double dt = Clamp((shownAt - g.lastPicture) / (double)g_freq.QuadPart, 1.0 / 500, 1.0 / 15);
+        g.dtAvg += (dt - g.dtAvg) * 0.2;
+    }
+    g.lastPicture = shownAt;
+    g_amountScale = (float)Clamp((1.0 / 120) / g.dtAvg, 0.3, 2.0);
+    double late = (g.spanAvg - 0.35 * g.dtAvg) / (0.9 * g.dtAvg);   // 0 = on time ... 1 = a frame or more behind
+    late = Clamp(late, 0.0, 1.0);
+    float fadeTarget = (float)(1.0 - late * late * (3 - 2 * late));
+    g_fade += (fadeTarget - g_fade) * 0.15f;
 
     ID3D11Texture2D* back = nullptr;
     if (FAILED(g.swap->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&back))) return false;
@@ -1342,8 +1374,9 @@ static bool Step(UINT timeoutMs) {
     if (!since) since = now.QuadPart;
     if (now.QuadPart - since > g_freq.QuadPart * 10) {
         double secs = (now.QuadPart - since) / (double)g_freq.QuadPart;
-        Log("running: %.0f frames per second (%.0f repeated pictures skipped), GPU %.2f ms per frame", frames / secs,
-            g.repeats / secs, g.gpuN ? g.gpuMs / g.gpuN : 0.0);
+        Log("running: %.0f frames per second (%.0f repeated pictures skipped), GPU %.2f ms per frame, game %.0f FPS, "
+            "trail x%.2f, blur shown %.0f%%", frames / secs, g.repeats / secs, g.gpuN ? g.gpuMs / g.gpuN : 0.0,
+            1.0 / g.dtAvg, g_amountScale, g_fade * 100.0);
         frames = 0;
         since = now.QuadPart;
         g.repeats = 0;
@@ -2001,7 +2034,7 @@ static void ShowSettings() {
     SendMessageW(lang, CB_ADDSTRING, 0, (LPARAM)L"Italiano");
     SendMessageW(lang, CB_ADDSTRING, 0, (LPARAM)L"English");
     SendMessageW(lang, CB_SETCURSEL, g_language, 0);
-    Ctl(L"STATIC", TR(L"SecretBlox 1.5  ·  resta attivo vicino all'orologio", L"SecretBlox 1.5  ·  stays active next to the clock"),
+    Ctl(L"STATIC", TR(L"SecretBlox 1.6  ·  resta attivo vicino all'orologio", L"SecretBlox 1.6  ·  stays active next to the clock"),
         SS_LEFT, 12, y3 + 70, 380, 20, 0);
     Ctl(L"BUTTON", TR(L"Chiudi", L"Close"), WS_TABSTOP, 448, y3 + 64, 100, 28, IDC_CLOSE);
     UpdateStatus();
@@ -2152,7 +2185,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
     QueryPerformanceFrequency(&g_freq);
     LoadSettings();
     ApplyAutostart();
-    Log("SecretBlox 1.5 start: blur_amount=%d profile=%d first_run=%d", g_amountPct, g_profile, (int)g_firstRun);
+    Log("SecretBlox 1.6 start: blur_amount=%d profile=%d first_run=%d", g_amountPct, g_profile, (int)g_firstRun);
     RetireGameMotionBlur();
     DetectHardware();
 
@@ -2247,6 +2280,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
         }
         if (!shown && g.dev && mon == g.monitor) {   // back to the game: start fresh from the next frame
             g.havePrev = false;
+            g.lastPicture = 0;
             ShowWindow(g_overlay, SW_SHOWNOACTIVATE);
             SetWindowPos(g_overlay, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
             shown = true;

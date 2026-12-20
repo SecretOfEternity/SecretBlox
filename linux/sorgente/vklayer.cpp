@@ -204,6 +204,11 @@ struct Swapchain {
     std::vector<PassRec> passes[2];   // per frame parity
     int lumaPasses = 1 + (LEVELS - 1);
     uint64_t frameNo = 0;
+    // The trail follows the camera's speed, not the frame rate: the motion between two frames is scaled to the time
+    // between them (a 1/120 s "shutter" at 100%), so the blur looks the same at 60, 144 or 240 FPS and does not get
+    // long and smeary when the game slows down.
+    double lastT = 0, dtAvg = 1.0 / 120;
+    float amountScale = 1.0f;
     bool havePrev = false;
     bool failed = false;
     // stats
@@ -509,7 +514,7 @@ static void RecordPass(DeviceData* d, Swapchain* s, VkCommandBuffer cb, const Pa
     struct { float srcSize[2], dstSize[2], amount, maxLen, lambda, seed, level, bgr, pad0, pad1; } pc;
     pc.srcSize[0] = p.sw; pc.srcSize[1] = p.sh;
     pc.dstSize[0] = (float)p.dw; pc.dstSize[1] = (float)p.dh;
-    pc.amount = g_set.amountPct / 100.0f;
+    pc.amount = g_set.amountPct / 100.0f * s->amountScale;
     pc.maxLen = (float)g_set.maxBlurPx * (s->extent.height > 1200 ? s->extent.height / 1080.0f : 1.0f);
     pc.lambda = 0.004f;
     pc.seed = (float)(s->frameNo % 64) * 7.31f;
@@ -658,6 +663,15 @@ static VkSemaphore Process(DeviceData* d, Swapchain* s, VkQueue queue, uint32_t 
         d->WaitForFences(d->device, 1, &s->fence[idx], VK_TRUE, UINT64_MAX);
         d->ResetFences(d->device, 1, &s->fence[idx]);
         s->fenceUsed[idx] = false;
+    }
+    {
+        static double testDt = getenv("SECRETBLOX_TEST_DT") ? atof(getenv("SECRETBLOX_TEST_DT")) : 0;   // tests: fixed
+        struct timespec ts;
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        double now = ts.tv_sec + ts.tv_nsec * 1e-9, dt = testDt > 0 ? testDt : now - s->lastT;
+        if (s->lastT > 0 || testDt > 0) s->dtAvg += (std::fmin(std::fmax(dt, 1.0 / 500), 1.0 / 15) - s->dtAvg) * 0.2;
+        s->lastT = now;
+        s->amountScale = (float)std::fmin(std::fmax((1.0 / 120) / s->dtAvg, 0.3), 2.0);
     }
     int par = (int)(s->frameNo & 1);
     int cur = par;

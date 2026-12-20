@@ -429,6 +429,10 @@ final class Renderer {
     var texW = 0
     var texH = 0
     var hasPrev = false
+    // The trail follows the camera's speed, not the frame rate: the motion between two pictures is scaled to the time
+    // between them (a 1/120 s "shutter" at 100%), so the blur looks the same at any frame rate.
+    var lastT: CFTimeInterval = 0
+    var dtAvg: Double = 1.0 / 120
     var testTarget: MTLTexture?   // self test: draw here instead of on screen
     var frames = 0
     var lastReport = Date()
@@ -521,6 +525,9 @@ final class Renderer {
         if layer.device == nil { layer.device = device }
         if layer.drawableSize != size { layer.drawableSize = size }
 
+        let now = CACurrentMediaTime()
+        if hasPrev && lastT > 0 && testTarget == nil { dtAvg += (min(max(now - lastT, 1.0 / 500), 1.0 / 15) - dtAvg) * 0.2 }
+        lastT = now
         if let enc = cb.makeComputeCommandEncoder() {
             enc.setTexture(cur, index: 0)
             enc.setTexture(lumaCur, index: 1)
@@ -568,7 +575,8 @@ final class Renderer {
                 re.setFragmentTexture(colorPrev, index: 1)
                 re.setFragmentTexture(mvB, index: 2)
                 let scale = Float(max(w, h)) / 1920.0
-                var u = Uniforms(amount: Float(amountPct) / 100.0, maxLen: 64.0 * max(scale, 0.5),
+                var u = Uniforms(amount: Float(amountPct) / 100.0 * Float(min(max((1.0 / 120) / dtAvg, 0.3), 2.0)),
+                                 maxLen: 64.0 * max(scale, 0.5),
                                  size: SIMD2<Float>(Float(w), Float(h)))
                 re.setFragmentBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 0)
                 re.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
@@ -677,7 +685,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, SCStre
     }
 
     func applicationDidFinishLaunching(_ note: Notification) {
-        log("SecretBlox 1.5 started (macOS \(ProcessInfo.processInfo.operatingSystemVersionString))")
+        log("SecretBlox 1.6 started (macOS \(ProcessInfo.processInfo.operatingSystemVersionString))")
         renderer = Renderer()
         if renderer == nil { statusText = T("Errore: Metal non disponibile", "Error: Metal not available") }
 
