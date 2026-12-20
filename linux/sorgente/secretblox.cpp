@@ -2027,6 +2027,7 @@ static int SelfUpdate() {
     if (!mkdtemp(dir)) return 1;
     std::string d = dir;
     printf(TR("Scarico SecretBlox %s...\n", "Downloading SecretBlox %s...\n"), u.version.c_str());
+    fflush(stdout);
     std::string cmd = "cd '" + d + "' && curl -fsSL --max-time 300 -o s.zip '" + kUpdZipUrl + "'";
     bool ok = system(cmd.c_str()) == 0;
     if (ok && !u.linuxSha.empty()) {
