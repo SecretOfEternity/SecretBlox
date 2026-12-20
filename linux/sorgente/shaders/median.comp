@@ -3,8 +3,30 @@ vec2 Med3(vec2 a, vec2 b, vec2 c) { return max(min(a, b), min(max(a, b), c)); }
 void main() {
     ivec2 p = Pix();
     if (Outside(p)) return;
-    vec2 r0 = Med3(LoadM(p + ivec2(-1, -1)), LoadM(p + ivec2(0, -1)), LoadM(p + ivec2(1, -1)));
-    vec2 r1 = Med3(LoadM(p + ivec2(-1, 0)), LoadM(p), LoadM(p + ivec2(1, 0)));
-    vec2 r2 = Med3(LoadM(p + ivec2(-1, 1)), LoadM(p + ivec2(0, 1)), LoadM(p + ivec2(1, 1)));
-    imageStore(outImg, p, vec4(Med3(r0, r1, r2), 0.0, 0.0));
+    vec4 me = texelFetch(t0, clamp(p, ivec2(0), ivec2(pc.srcSize) - 1), 0);
+    if (me.z > 0.5) {   // a trusted vector: removes strays, median of the 3x3 neighbourhood (of the row medians)
+        vec2 r0 = Med3(LoadM(p + ivec2(-1, -1)), LoadM(p + ivec2(0, -1)), LoadM(p + ivec2(1, -1)));
+        vec2 r1 = Med3(LoadM(p + ivec2(-1, 0)), LoadM(p), LoadM(p + ivec2(1, 0)));
+        vec2 r2 = Med3(LoadM(p + ivec2(-1, 1)), LoadM(p + ivec2(0, 1)), LoadM(p + ivec2(1, 1)));
+        imageStore(outImg, p, vec4(Med3(r0, r1, r2), 0.0, 0.0));
+        return;
+    }
+    // a stand-in: the median of the trusted vectors within 2 texels (8 px), if there are enough of them
+    float xs[25], ys[25];
+    int n = 0;
+    for (int j = 0; j < 25; j++) {
+        vec4 v = texelFetch(t0, clamp(p + ivec2(j % 5 - 2, j / 5 - 2), ivec2(0), ivec2(pc.srcSize) - 1), 0);
+        if (v.z > 0.5) { xs[n] = v.x; ys[n] = v.y; n++; }
+    }
+    if (n < 4) { imageStore(outImg, p, vec4(me.xy, 0.0, 0.0)); return; }
+    for (int i = 1; i < n; i++) {
+        float kx = xs[i], ky = ys[i];
+        int j = i - 1;
+        while (j >= 0 && xs[j] > kx) { xs[j + 1] = xs[j]; j--; }
+        xs[j + 1] = kx;
+        j = i - 1;
+        while (j >= 0 && ys[j] > ky) { ys[j + 1] = ys[j]; j--; }
+        ys[j + 1] = ky;
+    }
+    imageStore(outImg, p, vec4(xs[n / 2], ys[n / 2], 0.0, 0.0));
 }

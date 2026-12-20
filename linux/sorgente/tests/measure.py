@@ -3,6 +3,7 @@
 import cv2, numpy as np, sys
 d = sys.argv[1]
 ok = True
+FENCE_RIGHT, FENCE_JUMPS = 0.9, 0.03
 for name, min_blur, max_rain in (("pan", 0.08, None), ("rain", 0.05, 0.15)):
     blurred, smeared, hud = [], [], []
     for f in range(4, 14):
@@ -19,5 +20,18 @@ for name, min_blur, max_rain in (("pan", 0.08, None), ("rain", 0.05, 0.15)):
     if smeared: line += f", rain smeared {float(np.mean(smeared)):.2f}"
     print(line)
     ok &= b >= min_blur and h <= 2 and (max_rain is None or float(np.mean(smeared)) <= max_rain)
+# fence: the guessed motion along the fence must be the camera's (look-alike shifts one bar away make the blur tear
+# into blocks). The harness dumps the motion field (quarter size, full-size pixels / 4) of every frame from 4 on.
+true = np.loadtxt(f"{d}/fence/true.txt")
+right, jumps = [], []
+for f in range(4, 14):
+    b = open(f"{d}/fence/out/mv-dilated-{f:03d}.bin", "rb").read()
+    w, h = np.frombuffer(b[:8], np.int32)
+    vx = np.frombuffer(b[8:], np.float16).reshape(h, w, 4)[33:60, 4:w - 4, 0].astype(np.float32) * 4
+    right.append((np.abs(vx - true[f]) < 3).mean())
+    jumps.append((np.abs(np.diff(vx, axis=1)) > 4).mean())
+r, j = float(np.mean(right)), float(np.mean(jumps))
+print(f"fence: motion right {r:.2f} (worst frame {min(right):.2f}), block jumps {j:.3f}")
+ok &= r >= FENCE_RIGHT and j <= FENCE_JUMPS
 print("RAIN TEST PASSED" if ok else "RAIN TEST FAILED")
 sys.exit(0 if ok else 1)

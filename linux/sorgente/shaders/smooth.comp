@@ -3,13 +3,17 @@ void main() {
     ivec2 p = Pix();
     if (Outside(p)) return;
     vec2 vc = LoadM(p), acc = vec2(0.0);
-    float wsum = 0.0;
+    float wsum = 0.0, wall = 0.0;
     for (int j = 0; j < 25; j++) {
         ivec2 o = ivec2(j % 5 - 2, j / 5 - 2);
         vec2 v = LoadM(p + o * 2), dv = v - vc;
-        float w = exp(-dot(dv, dv) * 0.35 - dot(vec2(o), vec2(o)) * 0.1);
+        float ws = exp(-dot(vec2(o), vec2(o)) * 0.1);
+        float w = exp(-dot(dv, dv) * 0.35) * ws;
         acc += v * w;
         wsum += w;
+        wall += ws;
     }
-    imageStore(outImg, p, vec4(acc / wsum, 0.0, 0.0));
+    // how much the neighbourhood agrees with this motion (1 = all the same); a lone, disagreeing vector is shrunk
+    float agree = smoothstep(0.3, 0.6, wsum / wall);
+    imageStore(outImg, p, vec4(acc / wsum * agree, 0.0, 0.0));
 }

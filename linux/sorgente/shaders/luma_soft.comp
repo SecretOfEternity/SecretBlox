@@ -1,0 +1,17 @@
+layout(set = 0, binding = 4, r32f) uniform writeonly image2D outImg;
+// The picture the camera's overall motion is measured on: 1/8 size like luma level 1, but filtered properly
+// (Gaussian, sigma 2 texels of the 1/4 level) so that fine repeating detail (fence bars, bricks) is smoothed away
+// instead of folding into a coarser moire pattern that moves at the wrong speed and fools the measurement.
+void main() {
+    ivec2 p = Pix();
+    if (Outside(p)) return;
+    float s = 0.0, wsum = 0.0;
+    for (int y = -4; y <= 5; y++)
+        for (int x = -4; x <= 5; x++) {
+            vec2 o = vec2(x, y) - 0.5;
+            float w = exp(-dot(o, o) / 8.0);
+            s += w * LoadL(t0, p * 2 + ivec2(x, y));
+            wsum += w;
+        }
+    imageStore(outImg, p, vec4(s / wsum));
+}

@@ -40,5 +40,26 @@ def scene(name, rain, gameblur, speed=10):
         cv2.imwrite(f"{d}/in/f{f:03d}.ppm", img)
         cv2.imwrite(f"{d}/rain{f:03d}.png", (np.clip(a, 0, 1) * 255).astype(np.uint8))
 
+def fence(name, speed=26):
+    # a fast camera turn in front of a fence (bars every 14 px) with the town behind it: look-alike shifts one bar
+    # apart used to make the motion guesses jump from block to block, tearing the blur. Writes the true motion too.
+    d = f"{out}/{name}"; os.makedirs(d + "/in", exist_ok=True); os.makedirs(d + "/out", exist_ok=True)
+    fw = world.copy()
+    for x in range(0, fw.shape[1], 14): cv2.rectangle(fw, (x, 130), (x + 4, 240), (40, 40, 45), -1)
+    cv2.rectangle(fw, (0, 140), (fw.shape[1], 146), (40, 40, 45), -1)
+    cv2.rectangle(fw, (0, 220), (fw.shape[1], 226), (40, 40, 45), -1)
+    x, true = 60.0, []
+    for f in range(N):
+        sp = speed * (0.3 + 0.7 * abs(np.sin(f / 5.0)))
+        x += sp
+        true.append(sp)
+        xi = int(x); fr = x - xi
+        img = cv2.addWeighted(fw[:, xi:xi + W], 1 - fr, fw[:, xi + 1:xi + 1 + W], fr, 0)
+        cv2.rectangle(img, (0, 0), (W, 34), (30, 30, 40), -1)
+        cv2.imwrite(f"{d}/in/f{f:03d}.ppm", img)
+        cv2.imwrite(f"{d}/rain{f:03d}.png", np.zeros((H, W), np.uint8))
+    np.savetxt(f"{d}/true.txt", -np.array(true))
+
 scene("pan", False, False)
 scene("rain", True, True)
+fence("fence")

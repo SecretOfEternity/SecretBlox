@@ -1,18 +1,24 @@
 layout(set = 0, binding = 4, rgba16f) uniform writeonly image2D outImg;
+// Coarsest level (1/32 size). t2 = the camera's overall motion (at 1/16 size, with its confidence): the search is
+// centred on it and costs grow with the distance from it, so flat or repetitive blocks follow the camera.
 void main() {
     ivec2 p = Pix();
     if (Outside(p)) return;
     float c[25];
     for (int j = 0; j < 25; j++) c[j] = LoadL(t0, p + ivec2(j % 5 - 2, j / 5 - 2));
-    float best = Sad5(c, p, ivec2(0));
+    vec4 g = texelFetch(t2, ivec2(0), 0);
+    vec2 gv = g.xy * 0.25 * g.z;   // (found at 1/8 size)
+    ivec2 gc = ivec2(round(gv));
+    float best = Sad5(c, p, ivec2(0)) + pc.lambda * 25.0 * length(gv);
     ivec2 bd = ivec2(0);
     for (int dy = -4; dy <= 4; dy++)
         for (int dx = -4; dx <= 4; dx++) {
-            float s = Sad5(c, p, ivec2(dx, dy)) + pc.lambda * 25.0 * length(vec2(dx, dy));
-            if (s < best) { best = s; bd = ivec2(dx, dy); }
+            ivec2 d = gc + ivec2(dx, dy);
+            float s = Sad5(c, p, d) + pc.lambda * 25.0 * length(vec2(d) - gv);
+            if (s < best) { best = s; bd = d; }
         }
     ivec2 tc = Temporal(p);
-    float st = Sad5(c, p, tc) + pc.lambda * 25.0 * 0.5 * length(vec2(tc));
+    float st = Sad5(c, p, tc) + pc.lambda * 25.0 * 0.5 * length(vec2(tc) - gv);
     if (st < best) bd = tc;
-    imageStore(outImg, p, vec4(vec2(bd), 0.0, 0.0));
+    imageStore(outImg, p, vec4(vec2(bd), g.xy * 8.0 * g.z));   // .zw: the overall motion in full-size pixels
 }

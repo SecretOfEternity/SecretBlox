@@ -56,7 +56,7 @@
 #include "proto/xdg-shell-client.h"
 #include "pwcap.h"
 
-#define VERSION "1.3"
+#define VERSION "1.4"
 #define BUS_NAME "io.github.secretblox"
 
 // ---------------------------------------------------------------- settings, log
@@ -599,6 +599,18 @@ float Sad3(float c[9], ivec2 p, ivec2 d) {
     for (int j = 0; j < 9; j++) s += abs(c[j] - LoadL(t1, p + ivec2(j % 3 - 1, j / 3 - 1) - d));
     return s;
 }
+float LoadLF(sampler2D t, vec2 q) {
+    vec2 f = floor(q), a = q - f;
+    ivec2 i = ivec2(f);
+    return mix(mix(LoadL(t, i), LoadL(t, i + ivec2(1, 0)), a.x), mix(LoadL(t, i + ivec2(0, 1)), LoadL(t, i + ivec2(1, 1)), a.x), a.y);
+}
+float Sad3F(float c[9], ivec2 p, vec2 d) {
+    float s = 0.0;
+    for (int j = 0; j < 9; j++) s += abs(c[j] - LoadLF(t1, vec2(p + ivec2(j % 3 - 1, j / 3 - 1)) - d));
+    return s;
+}
+// the camera's overall motion carried down the pyramid in .zw (full-size pixels, scaled by its confidence)
+vec2 GlobalFull(ivec2 p) { return texelFetch(t2, clamp(p / 2, ivec2(0), textureSize(t2, 0) - 1), 0).zw; }
 ivec2 PredictedAt(ivec2 q) {
     ivec2 sz = textureSize(t2, 0);
     q = clamp(q, ivec2(0), sz - 1);
@@ -630,57 +642,142 @@ R"(void main() {
               dot(texture(t0, (base + vec2(1, 3)) * inv).rgb, k) + dot(texture(t0, (base + vec2(3, 3)) * inv).rgb, k);
     outColor = vec4(s * 0.25);
 })",
-// 1 LumaDown
-R"(void main() { outColor = vec4(texture(t0, gl_FragCoord.xy * 2.0 / srcSize).r); })",
-// 2 MotionCoarse
+// 1 LumaDown: half size with a 4x4 binomial filter (a 2x2 average lets fences and bricks fold into a moire)
+R"(void main() {
+    const float k[4] = float[4](1.0, 3.0, 3.0, 1.0);
+    ivec2 q = ivec2(gl_FragCoord.xy) * 2 - 1;
+    float s = 0.0;
+    for (int y = 0; y < 4; y++)
+        for (int x = 0; x < 4; x++) s += k[x] * k[y] * LoadL(t0, q + ivec2(x, y));
+    outColor = vec4(s / 64.0);
+})",
+// 2 LumaSoft: 1/8 size, Gaussian (sigma 2 texels of the 1/4 level): what the camera's overall motion is measured on
+R"(void main() {
+    ivec2 p = ivec2(gl_FragCoord.xy);
+    float s = 0.0, wsum = 0.0;
+    for (int y = -4; y <= 5; y++)
+        for (int x = -4; x <= 5; x++) {
+            vec2 o = vec2(x, y) - 0.5;
+            float w = exp(-dot(o, o) / 8.0);
+            s += w * LoadL(t0, p * 2 + ivec2(x, y));
+            wsum += w;
+        }
+    outColor = vec4(s / wsum);
+})",
+// 3 Global: one pixel per candidate shift in -12..12 at 1/8 size: the mean difference over the whole picture
+R"(void main() {
+    ivec2 d = ivec2(gl_FragCoord.xy) - ivec2(12);
+    ivec2 sz = ivec2(srcSize);
+    int st = max(1, int(ceil(sqrt(float(sz.x * sz.y) / 8000.0))));
+    float s = 0.0, n = 0.0;
+    for (int y = max(0, d.y); y < min(sz.y, sz.y + d.y); y += st)
+        for (int x = max(0, d.x); x < min(sz.x, sz.x + d.x); x += st) {
+            s += abs(texelFetch(t0, ivec2(x, y), 0).r - texelFetch(t1, ivec2(x, y) - d, 0).r);
+            n += 1.0;
+        }
+    outColor = vec4(n > 0.0 ? s / n : 0.0);
+})",
+// 4 GlobalPick: the best shift (sub-pixel) and how sure it is; t1 = the previous frame's result
+R"(float G(ivec2 i) { return texelFetch(t0, i, 0).r; }
+void main() {
+    float b = 1e9;
+    ivec2 bi = ivec2(12);
+    for (int y = 0; y < 25; y++)
+        for (int x = 0; x < 25; x++)
+            if (G(ivec2(x, y)) < b) { b = G(ivec2(x, y)); bi = ivec2(x, y); }
+    float mx = 0.0, my = 0.0;
+    for (int k = 0; k < 25; k++) { mx += G(ivec2(k, bi.y)); my += G(ivec2(bi.x, k)); }
+    mx /= 25.0;
+    my /= 25.0;
+    float tol = 0.05 * max(min(mx, my) - b, 0.0);
+    vec4 prev = texelFetch(t1, ivec2(0), 0);
+    vec2 ref = prev.z > 0.3 ? prev.xy : vec2(0.0);
+    float bestD = 1e9;
+    ivec2 pick = bi;
+    for (int y = 0; y < 25; y++)
+        for (int x = 0; x < 25; x++) {
+            float s = G(ivec2(x, y));
+            if (s > b + tol) continue;
+            float dd = length(vec2(x - 12, y - 12) - ref) + s / max(b + tol, 1e-6) * 1e-3;
+            if (dd < bestD) { bestD = dd; pick = ivec2(x, y); }
+        }
+    bi = pick;
+    float b0 = G(bi);
+    vec2 sub = vec2(0.0);
+    if (bi.x > 0 && bi.x < 24) {
+        float l = G(bi - ivec2(1, 0)), r = G(bi + ivec2(1, 0)), dn = 2.0 * (max(l, r) - b0);
+        if (dn > 1e-6) sub.x = clamp((l - r) / dn, -0.5, 0.5);
+    }
+    if (bi.y > 0 && bi.y < 24) {
+        float u = G(bi - ivec2(0, 1)), w = G(bi + ivec2(0, 1)), dn = 2.0 * (max(u, w) - b0);
+        if (dn > 1e-6) sub.y = clamp((u - w) / dn, -0.5, 0.5);
+    }
+    float cx = mx > 1e-5 ? (mx - b0) / mx : 0.0, cy = my > 1e-5 ? (my - b0) / my : 0.0;
+    outColor = vec4(vec2(bi - 12) + sub, clamp(min(cx, cy) * 2.5, 0.0, 1.0), 0.0);
+})",
+// 5 MotionCoarse: around the camera's overall motion (t2), costs grow with the distance from it
 R"(void main() {
     ivec2 p = ivec2(gl_FragCoord.xy);
     float c[25];
     for (int j = 0; j < 25; j++) c[j] = LoadL(t0, p + ivec2(j % 5 - 2, j / 5 - 2));
-    float best = Sad5(c, p, ivec2(0));
+    vec4 g = texelFetch(t2, ivec2(0), 0);
+    vec2 gv = g.xy * 0.25 * g.z;
+    ivec2 gc = ivec2(round(gv));
+    float best = Sad5(c, p, ivec2(0)) + lambda * 25.0 * length(gv);
     ivec2 bd = ivec2(0);
     for (int dy = -4; dy <= 4; dy++)
         for (int dx = -4; dx <= 4; dx++) {
-            float s = Sad5(c, p, ivec2(dx, dy)) + lambda * 25.0 * length(vec2(dx, dy));
-            if (s < best) { best = s; bd = ivec2(dx, dy); }
+            ivec2 d = gc + ivec2(dx, dy);
+            float s = Sad5(c, p, d) + lambda * 25.0 * length(vec2(d) - gv);
+            if (s < best) { best = s; bd = d; }
         }
     ivec2 tc = Temporal(p);
-    float st = Sad5(c, p, tc) + lambda * 25.0 * 0.5 * length(vec2(tc));
+    float st = Sad5(c, p, tc) + lambda * 25.0 * 0.5 * length(vec2(tc) - gv);
     if (st < best) bd = tc;
-    outColor = vec4(vec2(bd), 0.0, 0.0);
+    outColor = vec4(vec2(bd), g.xy * 8.0 * g.z);
 })",
-// 3 MotionRefine
+// 6 MotionRefine
 R"(void main() {
     ivec2 p = ivec2(gl_FragCoord.xy);
     ivec2 pred = Predicted(p);
+    vec2 gfull = GlobalFull(p), gl = gfull / (4.0 * level);
+    bool useG = dot(gfull, gfull) > 1e-4;
+    vec2 centre = useG ? gl : vec2(pred);
     float c[25];
     for (int j = 0; j < 25; j++) c[j] = LoadL(t0, p + ivec2(j % 5 - 2, j / 5 - 2));
-    if (Contrast(c, 25) < 0.006) { outColor = vec4(vec2(pred), 0.0, 0.0); return; }
+    if (Contrast(c, 25) < 0.006) { outColor = vec4(useG ? gl : vec2(pred), gfull); return; }
     float best = 1e9;
     ivec2 bd = pred;
     for (int dy = -2; dy <= 2; dy++)
         for (int dx = -2; dx <= 2; dx++) {
-            float s = Sad5(c, p, pred + ivec2(dx, dy)) + lambda * 25.0 * length(vec2(dx, dy));
-            if (s < best) { best = s; bd = pred + ivec2(dx, dy); }
+            ivec2 d = pred + ivec2(dx, dy);
+            float s = Sad5(c, p, d) + lambda * 25.0 * length(vec2(d) - centre);
+            if (s < best) { best = s; bd = d; }
         }
     ivec2 q = p / 2, off = (p & 1) * 2 - 1;
-    ivec2 cand[4] = ivec2[4](PredictedAt(q + ivec2(off.x, 0)), PredictedAt(q + ivec2(0, off.y)), PredictedAt(q + off), Temporal(p));
-    for (int k = 0; k < 4; k++) {
-        float s = Sad5(c, p, cand[k]) + lambda * 25.0;
+    ivec2 cand[5] = ivec2[5](PredictedAt(q + ivec2(off.x, 0)), PredictedAt(q + ivec2(0, off.y)), PredictedAt(q + off),
+                             Temporal(p), ivec2(round(gl)));
+    for (int k = 0; k < 5; k++) {
+        float s = Sad5(c, p, cand[k]) + lambda * 25.0 * (0.25 + length(vec2(cand[k]) - centre));
         if (s < best) { best = s; bd = cand[k]; }
     }
-    if (Sad5(c, p, ivec2(0)) <= best + 25.0 * 0.002) bd = ivec2(0);
-    outColor = vec4(vec2(bd), 0.0, 0.0);
+    float tie = dot(vec2(pred), vec2(pred)) <= 2.0 ? 25.0 * 0.002 : 0.0;
+    float zero = Sad5(c, p, ivec2(0)) + (useG ? lambda * 25.0 * length(centre) : 0.0);
+    if (zero <= best + tie) bd = ivec2(0);
+    outColor = vec4(vec2(bd), gfull);
 })",
-// 4 MotionFine
+// 7 MotionFine (see the Vulkan version, shaders/fine.comp, for the reasoning)
 R"(void main() {
     ivec2 p = ivec2(gl_FragCoord.xy);
     ivec2 pred = Predicted(p);
+    vec2 gfull = GlobalFull(p), gl = gfull / 4.0;
+    bool useG = dot(gfull, gfull) > 1e-4;
     float c[9];
     for (int j = 0; j < 9; j++) c[j] = LoadL(t0, p + ivec2(j % 3 - 1, j / 3 - 1));
     float c25[25];
     for (int j = 0; j < 25; j++) c25[j] = j < 9 ? c[j] : 0.0;
-    if (Contrast(c25, 9) < 0.006) { outColor = vec4(vec2(pred), 0.0, 0.0); return; }
+    float con = Contrast(c25, 9);
+    if (con < 0.006) { outColor = vec4(useG ? gl : vec2(pred), 0.0, 0.0); return; }   // .z 0: a stand-in
     float best = 1e9;
     ivec2 bd = pred;
     for (int dy = -1; dy <= 1; dy++)
@@ -689,51 +786,92 @@ R"(void main() {
             if (s < best) { best = s; bd = pred + ivec2(dx, dy); }
         }
     ivec2 q = p / 2, off = (p & 1) * 2 - 1;
-    ivec2 cand[4] = ivec2[4](PredictedAt(q + ivec2(off.x, 0)), PredictedAt(q + ivec2(0, off.y)), PredictedAt(q + off), Temporal(p));
-    for (int k = 0; k < 4; k++) {
-        float s = Sad3(c, p, cand[k]) + lambda * 9.0;
+    ivec2 cand[5] = ivec2[5](PredictedAt(q + ivec2(off.x, 0)), PredictedAt(q + ivec2(0, off.y)), PredictedAt(q + off),
+                             Temporal(p), ivec2(round(gl)));
+    for (int k = 0; k < 5; k++) {
+        float s = Sad3(c, p, cand[k]) + lambda * 9.0 * (0.25 + length(vec2(cand[k] - pred)));
         if (s < best) { best = s; bd = cand[k]; }
     }
-    float zero = Sad3(c, p, ivec2(0)), b0 = Sad3(c, p, bd);
-    if (zero <= b0 + 9.0 * 0.002) { outColor = vec4(0.0); return; }
+    float tie = dot(vec2(pred), vec2(pred)) <= 2.0 ? 9.0 * 0.002 : 0.0;
+    float b0 = Sad3(c, p, bd);
+    if (Sad3(c, p, ivec2(0)) <= b0 + tie) { bd = ivec2(0); b0 = Sad3(c, p, bd); }
+    if (useG) {
+        float good = 9.0 * con * 0.4;
+        float sg = Sad3F(c, p, gl);
+        if (sg + lambda * 9.0 * 0.25 < best && sg < b0 && sg < good) { outColor = vec4(gl, 1.0, 0.0); return; }
+        if (length(vec2(bd) - gl) > 1.5 && b0 < good) {
+            ivec2 m = ivec2(round(2.0 * gl - vec2(bd)));
+            float sm = min(Sad3(c, p, m), min(min(Sad3(c, p, m + ivec2(1, 0)), Sad3(c, p, m - ivec2(1, 0))),
+                                              min(Sad3(c, p, m + ivec2(0, 1)), Sad3(c, p, m - ivec2(0, 1)))));
+            ivec2 u = ivec2(round(normalize(vec2(bd) - gl) * 2.0));
+            float sref = 0.5 * (Sad3(c, p, bd + u) + Sad3(c, p, bd - u));
+            if (sm - b0 < 0.35 * max(sref - b0, 0.0) + 9.0 * 0.004) { outColor = vec4(gl, 1.0, 0.0); return; }
+        }
+    }
+    if (b0 > 0.9 * 9.0 * con) { outColor = vec4(useG ? gl : vec2(0.0), 0.0, 0.0); return; }   // no real match: stand-in
+    if (bd == ivec2(0)) { outColor = vec4(0.0, 0.0, 1.0, 0.0); return; }
     float xm = Sad3(c, p, bd + ivec2(-1, 0)), xp = Sad3(c, p, bd + ivec2(1, 0));
     float ym = Sad3(c, p, bd + ivec2(0, -1)), yp = Sad3(c, p, bd + ivec2(0, 1));
     vec2 sub = vec2(0.0);
     float dxn = xm - 2.0 * b0 + xp, dyn = ym - 2.0 * b0 + yp;
     if (dxn > 1e-4) sub.x = clamp(0.5 * (xm - xp) / dxn, -0.5, 0.5);
     if (dyn > 1e-4) sub.y = clamp(0.5 * (ym - yp) / dyn, -0.5, 0.5);
-    outColor = vec4(vec2(bd) + sub, 0.0, 0.0);
+    outColor = vec4(vec2(bd) + sub, 1.0, 0.0);
 })",
-// 5 Median
+// 8 Median
 R"(vec2 Med3(vec2 a, vec2 b, vec2 c) { return max(min(a, b), min(max(a, b), c)); }
+vec4 LoadM4(ivec2 p) { return texelFetch(t0, clamp(p, ivec2(0), ivec2(srcSize) - 1), 0); }
 void main() {
     ivec2 p = ivec2(gl_FragCoord.xy);
-    vec2 r0 = Med3(LoadM(p + ivec2(-1, -1)), LoadM(p + ivec2(0, -1)), LoadM(p + ivec2(1, -1)));
-    vec2 r1 = Med3(LoadM(p + ivec2(-1, 0)), LoadM(p), LoadM(p + ivec2(1, 0)));
-    vec2 r2 = Med3(LoadM(p + ivec2(-1, 1)), LoadM(p + ivec2(0, 1)), LoadM(p + ivec2(1, 1)));
-    outColor = vec4(Med3(r0, r1, r2), 0.0, 0.0);
+    vec4 me = LoadM4(p);
+    if (me.z > 0.5) {   // a trusted vector: median of the 3x3 neighbourhood
+        vec2 r0 = Med3(LoadM(p + ivec2(-1, -1)), LoadM(p + ivec2(0, -1)), LoadM(p + ivec2(1, -1)));
+        vec2 r1 = Med3(LoadM(p + ivec2(-1, 0)), LoadM(p), LoadM(p + ivec2(1, 0)));
+        vec2 r2 = Med3(LoadM(p + ivec2(-1, 1)), LoadM(p + ivec2(0, 1)), LoadM(p + ivec2(1, 1)));
+        outColor = vec4(Med3(r0, r1, r2), 0.0, 0.0);
+        return;
+    }
+    float xs[25], ys[25];   // a stand-in: the median of the trusted vectors within 2 texels, if enough
+    int n = 0;
+    for (int j = 0; j < 25; j++) {
+        vec4 v = LoadM4(p + ivec2(j % 5 - 2, j / 5 - 2));
+        if (v.z > 0.5) { xs[n] = v.x; ys[n] = v.y; n++; }
+    }
+    if (n < 4) { outColor = vec4(me.xy, 0.0, 0.0); return; }
+    for (int i = 1; i < n; i++) {
+        float kx = xs[i], ky = ys[i];
+        int k = i - 1;
+        while (k >= 0 && xs[k] > kx) { xs[k + 1] = xs[k]; k--; }
+        xs[k + 1] = kx;
+        k = i - 1;
+        while (k >= 0 && ys[k] > ky) { ys[k + 1] = ys[k]; k--; }
+        ys[k + 1] = ky;
+    }
+    outColor = vec4(xs[n / 2], ys[n / 2], 0.0, 0.0);
 })",
-// 6 Smooth
+// 9 Smooth
 R"(void main() {
     ivec2 p = ivec2(gl_FragCoord.xy);
     vec2 vc = LoadM(p), acc = vec2(0.0);
-    float wsum = 0.0;
+    float wsum = 0.0, wall = 0.0;
     for (int j = 0; j < 25; j++) {
         ivec2 o = ivec2(j % 5 - 2, j / 5 - 2);
         vec2 v = LoadM(p + o * 2), dv = v - vc;
-        float w = exp(-dot(dv, dv) * 0.35 - dot(vec2(o), vec2(o)) * 0.1);
+        float ws = exp(-dot(vec2(o), vec2(o)) * 0.1);
+        float w = exp(-dot(dv, dv) * 0.35) * ws;
         acc += v * w;
         wsum += w;
+        wall += ws;
     }
-    outColor = vec4(acc / wsum, 0.0, 0.0);
+    outColor = vec4(acc / wsum * smoothstep(0.3, 0.6, wsum / wall), 0.0, 0.0);   // a lone, disagreeing vector shrinks
 })",
-// 7 Steady
+// 10 Steady
 R"(void main() {
     ivec2 p = ivec2(gl_FragCoord.xy);
     vec2 v = LoadM(p), vp = texelFetch(t1, p, 0).xy, dv = v - vp;
     outColor = vec4(dot(dv, dv) < 4.0 ? mix(vp, v, 0.6) : v, 0.0, 0.0);
 })",
-// 8 Dilate
+// 11 Dilate
 R"(void main() {
     ivec2 p = ivec2(gl_FragCoord.xy);
     vec2 best = LoadM(p);
@@ -745,7 +883,7 @@ R"(void main() {
     }
     outColor = vec4(best, 0.0, 0.0);
 })",
-// 9 Composite: t0 this frame, t1 previous frame, t2 motion. Drawn into the window's rectangle of the overlay
+// 12 Composite: t0 this frame, t1 previous frame, t2 motion. Drawn into the window's rectangle of the overlay
 // (vpOrigin: its corner in framebuffer pixels, dstSize: its size); premultiplied; only where the picture moves, and only
 // pixels that really followed the motion (rain, particles and effects that move on their own stay sharp).
 R"(float IGN(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
@@ -796,7 +934,8 @@ void main() {
     outColor = vec4(acc / wsum * a, a);
 })",
 };
-enum { P_LUMA_COLOR, P_LUMA_DOWN, P_COARSE, P_REFINE, P_FINE, P_MEDIAN, P_SMOOTH, P_STEADY, P_DILATE, P_COMPOSITE, P_COUNT };
+enum { P_LUMA_COLOR, P_LUMA_DOWN, P_LUMA_SOFT, P_GLOBAL, P_GLOBAL_PICK, P_COARSE, P_REFINE, P_FINE, P_MEDIAN, P_SMOOTH,
+       P_STEADY, P_DILATE, P_COMPOSITE, P_COUNT };
 
 // ---------------------------------------------------------------- GPU processing
 
@@ -807,7 +946,7 @@ struct Gpu {
     GLuint prog[P_COUNT] = {}, vao = 0, fbo = 0;
     int w = 0, h = 0;   // frame size
     Tex frame[2];       // this frame and the previous one (swapped)
-    Tex luma[2][LEVELS], motion[LEVELS], med, smooth, fin[2], dil;
+    Tex luma[2][LEVELS], motion[LEVELS], med, smooth, fin[2], dil, soft[2], glob, gmv[2];
     int cur = 0, lumaIdx = 0, finIdx = 0;
     bool havePrev = false;
     unsigned frameNo = 0;
@@ -878,16 +1017,23 @@ static void SetupSize(int w, int h) {
     for (int l = 0; l < LEVELS; l++) {
         MakeTex(g.luma[0][l], lw, lh, GL_R16F, GL_RED, GL_HALF_FLOAT);
         MakeTex(g.luma[1][l], lw, lh, GL_R16F, GL_RED, GL_HALF_FLOAT);
-        MakeTex(g.motion[l], lw, lh, GL_RG16F, GL_RG, GL_HALF_FLOAT);
+        MakeTex(g.motion[l], lw, lh, GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT);   // .zw: the camera's overall motion
         lw = (lw + 1) / 2;
         lh = (lh + 1) / 2;
     }
     int mw = g.motion[0].w, mh = g.motion[0].h;
     for (Tex* t : {&g.med, &g.smooth, &g.fin[0], &g.fin[1], &g.dil}) MakeTex(*t, mw, mh, GL_RG16F, GL_RG, GL_HALF_FLOAT);
+    for (Tex* t : {&g.soft[0], &g.soft[1]}) MakeTex(*t, g.luma[0][1].w, g.luma[0][1].h, GL_R16F, GL_RED, GL_HALF_FLOAT);
+    MakeTex(g.glob, 25, 25, GL_R32F, GL_RED, GL_FLOAT);
+    for (Tex* t : {&g.gmv[0], &g.gmv[1]}) MakeTex(*t, 1, 1, GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT);
     std::vector<uint16_t> zero((size_t)mw * mh * 2, 0);
     for (Tex* t : {&g.fin[0], &g.fin[1]}) {
         glBindTexture(GL_TEXTURE_2D, t->t);
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, mw, mh, GL_RG, GL_HALF_FLOAT, zero.data());
+    }
+    for (Tex* t : {&g.gmv[0], &g.gmv[1]}) {
+        glBindTexture(GL_TEXTURE_2D, t->t);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 1, 1, GL_RGBA, GL_HALF_FLOAT, zero.data());
     }
     g.havePrev = false;
     Log("processing %dx%d (motion field %dx%d)", w, h, mw, mh);
@@ -1023,9 +1169,13 @@ static void OnFrame(void*, const uint8_t* data, int w, int h, int stride, int bg
     int L = g.lumaIdx, P = 1 - L;
     Pass(g.luma[L][0], P_LUMA_COLOR, &g.frame[g.cur]);
     for (int l = 1; l < LEVELS; l++) Pass(g.luma[L][l], P_LUMA_DOWN, &g.luma[L][l - 1]);
+    Pass(g.soft[L], P_LUMA_SOFT, &g.luma[L][0]);
     if (g.havePrev) {
         Tex* last = &g.fin[1 - g.finIdx];
-        Pass(g.motion[LEVELS - 1], P_COARSE, &g.luma[L][LEVELS - 1], &g.luma[P][LEVELS - 1], nullptr, last,
+        // the camera's overall motion first: it guides the search, so repetitive textures do not tear into blocks
+        Pass(g.glob, P_GLOBAL, &g.soft[L], &g.soft[P]);
+        Pass(g.gmv[g.finIdx], P_GLOBAL_PICK, &g.glob, &g.gmv[1 - g.finIdx]);
+        Pass(g.motion[LEVELS - 1], P_COARSE, &g.luma[L][LEVELS - 1], &g.luma[P][LEVELS - 1], &g.gmv[g.finIdx], last,
              (float)(1 << (LEVELS - 1)));
         for (int l = LEVELS - 2; l >= 1; l--)
             Pass(g.motion[l], P_REFINE, &g.luma[L][l], &g.luma[P][l], &g.motion[l + 1], last, (float)(1 << l));
@@ -1447,7 +1597,7 @@ static void EnsureLayer() {
         "    \"type\": \"GLOBAL\",\n"
         "    \"library_path\": \"" + so + "\",\n"
         "    \"api_version\": \"1.3.0\",\n"
-        "    \"implementation_version\": \"3\",\n"
+        "    \"implementation_version\": \"4\",\n"
         "    \"description\": \"SecretBlox motion blur for Roblox (Sober)\",\n"
         "    \"functions\": {\"vkNegotiateLoaderLayerInterfaceVersion\": \"vkNegotiateLoaderLayerInterfaceVersion\"},\n"
         "    \"disable_environment\": {\"SECRETBLOX_DISABLE\": \"1\"}\n"

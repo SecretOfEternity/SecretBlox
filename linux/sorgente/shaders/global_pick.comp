@@ -1,0 +1,48 @@
+layout(set = 0, binding = 4, rgba16f) uniform writeonly image2D outImg;
+// The best of the 25 x 25 overall shifts (sub-pixel), and how sure it is (z: 0 = no clear overall motion).
+// t1 = the previous frame's result: a camera's motion changes smoothly, so when several shifts match equally well
+// (a wall of big repeating blocks filling the view) the one closest to the last motion wins.
+float G(ivec2 i) { return texelFetch(t0, i, 0).r; }
+void main() {
+    ivec2 p = Pix();
+    if (Outside(p)) return;
+    float b = 1e9;
+    ivec2 bi = ivec2(12);
+    for (int y = 0; y < 25; y++)
+        for (int x = 0; x < 25; x++)
+            if (G(ivec2(x, y)) < b) { b = G(ivec2(x, y)); bi = ivec2(x, y); }
+    // the typical difference along each axis through the best shift: the scale for "as good as the best"
+    float mx = 0.0, my = 0.0;
+    for (int k = 0; k < 25; k++) { mx += G(ivec2(k, bi.y)); my += G(ivec2(bi.x, k)); }
+    mx /= 25.0;
+    my /= 25.0;
+    float tol = 0.05 * max(min(mx, my) - b, 0.0);
+    vec4 prev = texelFetch(t1, ivec2(0), 0);
+    vec2 ref = prev.z > 0.3 ? prev.xy : vec2(0.0);
+    float bestD = 1e9;
+    ivec2 pick = bi;
+    for (int y = 0; y < 25; y++)
+        for (int x = 0; x < 25; x++) {
+            float s = G(ivec2(x, y));
+            if (s > b + tol) continue;
+            float dd = length(vec2(x - 12, y - 12) - ref) + s / max(b + tol, 1e-6) * 1e-3;
+            if (dd < bestD) { bestD = dd; pick = ivec2(x, y); }
+        }
+    bi = pick;
+    float b0 = G(bi);
+    vec2 sub = vec2(0.0);
+    // sub-texel by a V fit (a mean absolute difference grows linearly away from the true shift, not like a parabola)
+    if (bi.x > 0 && bi.x < 24) {
+        float l = G(bi - ivec2(1, 0)), r = G(bi + ivec2(1, 0)), dn = 2.0 * (max(l, r) - b0);
+        if (dn > 1e-6) sub.x = clamp((l - r) / dn, -0.5, 0.5);
+    }
+    if (bi.y > 0 && bi.y < 24) {
+        float u = G(bi - ivec2(0, 1)), w = G(bi + ivec2(0, 1)), dn = 2.0 * (max(u, w) - b0);
+        if (dn > 1e-6) sub.y = clamp((u - w) / dn, -0.5, 0.5);
+    }
+    // how distinct the best shift is from the others along each axis on its own (a picture with only horizontal
+    // stripes pins down one direction but not the other): 0 when either direction is unclear
+    float cx = mx > 1e-5 ? (mx - b0) / mx : 0.0, cy = my > 1e-5 ? (my - b0) / my : 0.0;
+    float conf = clamp(min(cx, cy) * 2.5, 0.0, 1.0);
+    imageStore(outImg, p, vec4(vec2(bi - 12) + sub, conf, 0.0));
+}

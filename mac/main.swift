@@ -87,12 +87,120 @@ kernel void downLuma(texture2d<float, access::sample> src [[texture(0)]],
     dst.write(float4(dot(c * 0.25, float3(0.299, 0.587, 0.114)), 0, 0, 1), gid);
 }
 
-// Block matching: for each 8x8 block of the quarter-size luma, find where it was in the previous frame.
-// Output: content motion in quarter-size pixels per frame (xy) and validity (z).
+// The camera's overall motion (same maths as the Windows and Linux versions). Step 1: the quarter-size luma at 1/8,
+// filtered properly (Gaussian, sigma 2 quarter-size pixels) so fine repeating detail (fences, bricks) cannot fold into
+// a moire that moves at the wrong speed.
+kernel void softLuma(texture2d<float, access::read> src [[texture(0)]],
+                     texture2d<float, access::write> dst [[texture(1)]],
+                     uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= dst.get_width() || gid.y >= dst.get_height()) return;
+    int2 mx = int2(src.get_width(), src.get_height()) - 1;
+    float s = 0, wsum = 0;
+    for (int y = -4; y <= 5; y++)
+        for (int x = -4; x <= 5; x++) {
+            float2 o = float2(x, y) - 0.5;
+            float w = exp(-dot(o, o) / 8.0);
+            s += w * src.read(uint2(clamp(int2(gid) * 2 + int2(x, y), int2(0), mx))).r;
+            wsum += w;
+        }
+    dst.write(float4(s / wsum, 0, 0, 1), gid);
+}
+
+// Step 2: one thread per candidate shift (dx, dy) in -12..12 at 1/8 size: the mean difference over the whole picture.
+kernel void globalSad(texture2d<float, access::read> cur [[texture(0)]],
+                      texture2d<float, access::read> prev [[texture(1)]],
+                      texture2d<float, access::write> dst [[texture(2)]],
+                      uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= 25 || gid.y >= 25) return;
+    int2 d = int2(gid) - 12;
+    int2 sz = int2(cur.get_width(), cur.get_height());
+    int st = max(1, int(ceil(sqrt(float(sz.x * sz.y) / 8000.0))));
+    float s = 0, n = 0;
+    for (int y = max(0, d.y); y < min(sz.y, sz.y + d.y); y += st)
+        for (int x = max(0, d.x); x < min(sz.x, sz.x + d.x); x += st) {
+            s += abs(cur.read(uint2(x, y)).r - prev.read(uint2(int2(x, y) - d)).r);
+            n += 1;
+        }
+    dst.write(float4(n > 0 ? s / n : 0, 0, 0, 1), gid);
+}
+
+// Step 3: the best shift (sub-pixel) and how sure it is (z). Ties go to the shift closest to last frame's (gprev).
+static float G(texture2d<float, access::read> t, int2 i) { return t.read(uint2(i)).r; }
+kernel void globalPick(texture2d<float, access::read> sad [[texture(0)]],
+                       texture2d<float, access::read> gprev [[texture(1)]],
+                       texture2d<float, access::write> dst [[texture(2)]],
+                       uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x > 0 || gid.y > 0) return;
+    float b = 1e9;
+    int2 bi = int2(12);
+    for (int y = 0; y < 25; y++)
+        for (int x = 0; x < 25; x++)
+            if (G(sad, int2(x, y)) < b) { b = G(sad, int2(x, y)); bi = int2(x, y); }
+    float mx = 0, my = 0;
+    for (int k = 0; k < 25; k++) { mx += G(sad, int2(k, bi.y)); my += G(sad, int2(bi.x, k)); }
+    mx /= 25.0;
+    my /= 25.0;
+    float tol = 0.05 * max(min(mx, my) - b, 0.0);
+    float4 prev = gprev.read(uint2(0));
+    float2 ref = prev.z > 0.3 ? prev.xy : float2(0);
+    float bestD = 1e9;
+    int2 pick = bi;
+    for (int y = 0; y < 25; y++)
+        for (int x = 0; x < 25; x++) {
+            float sv = G(sad, int2(x, y));
+            if (sv > b + tol) continue;
+            float dd = length(float2(x - 12, y - 12) - ref) + sv / max(b + tol, 1e-6) * 1e-3;
+            if (dd < bestD) { bestD = dd; pick = int2(x, y); }
+        }
+    bi = pick;
+    float b0 = G(sad, bi);
+    float2 sub = float2(0);
+    if (bi.x > 0 && bi.x < 24) {
+        float l = G(sad, bi - int2(1, 0)), r = G(sad, bi + int2(1, 0)), dn = 2.0 * (max(l, r) - b0);
+        if (dn > 1e-6) sub.x = clamp((l - r) / dn, -0.5, 0.5);
+    }
+    if (bi.y > 0 && bi.y < 24) {
+        float u = G(sad, bi - int2(0, 1)), w = G(sad, bi + int2(0, 1)), dn = 2.0 * (max(u, w) - b0);
+        if (dn > 1e-6) sub.y = clamp((u - w) / dn, -0.5, 0.5);
+    }
+    float cx = mx > 1e-5 ? (mx - b0) / mx : 0.0, cy = my > 1e-5 ? (my - b0) / my : 0.0;
+    dst.write(float4(float2(bi - 12) + sub, saturate(min(cx, cy) * 2.5), 0), gid);
+}
+
+// mean difference of a block against the previous frame offset by d (whole and fractional quarter-size pixels)
+static float BlockSad(thread const float* blk, texture2d<float, access::read> prev, int2 base, int2 d, int W, int H) {
+    float sad = 0;
+    for (int y = 0; y < BS; y++)
+        for (int x = 0; x < BS; x++) {
+            int2 p = clamp(base + int2(x + d.x, y + d.y), int2(0), int2(W - 1, H - 1));
+            sad += abs(blk[y * BS + x] - prev.read(uint2(p)).r);
+        }
+    return sad / float(BS * BS);
+}
+static float BlockSadF(thread const float* blk, texture2d<float, access::read> prev, int2 base, float2 d, int W, int H) {
+    float2 f = floor(d), a = d - f;
+    int2 i = int2(f);
+    float sad = 0;
+    for (int y = 0; y < BS; y++)
+        for (int x = 0; x < BS; x++) {
+            int2 p = base + int2(x, y) + i;
+            float v00 = prev.read(uint2(clamp(p, int2(0), int2(W - 1, H - 1)))).r;
+            float v10 = prev.read(uint2(clamp(p + int2(1, 0), int2(0), int2(W - 1, H - 1)))).r;
+            float v01 = prev.read(uint2(clamp(p + int2(0, 1), int2(0), int2(W - 1, H - 1)))).r;
+            float v11 = prev.read(uint2(clamp(p + int2(1, 1), int2(0), int2(W - 1, H - 1)))).r;
+            sad += abs(blk[y * BS + x] - mix(mix(v00, v10, a.x), mix(v01, v11, a.x), a.y));
+        }
+    return sad / float(BS * BS);
+}
+
+// Block matching: for each 8x8 block of the quarter-size luma, find where it was in the previous frame, searching
+// around the camera's overall motion (g). Output: content motion in quarter-size pixels per frame (xy) and whether the
+// block really matched (z: 1; 0 = a stand-in that the next pass replaces with what the matched blocks around say).
 kernel void motion(texture2d<float, access::read> cur [[texture(0)]],
                    texture2d<float, access::read> prev [[texture(1)]],
                    texture2d<float, access::write> mv [[texture(2)]],
                    texture2d<float, access::read> hist [[texture(3)]],
+                   texture2d<float, access::read> gmv [[texture(4)]],
                    uint2 gid [[thread_position_in_grid]]) {
     if (gid.x >= mv.get_width() || gid.y >= mv.get_height()) return;
     int W = int(cur.get_width()), H = int(cur.get_height());
@@ -110,40 +218,67 @@ kernel void motion(texture2d<float, access::read> cur [[texture(0)]],
     float contrast = 0;
     for (int i = 0; i < BS * BS; i++) contrast += abs(blk[i] - mean);
     contrast /= float(BS * BS);
-    if (contrast < 0.01) { mv.write(float4(0, 0, 0, 0), gid); return; }
+    // cur(p) ~ prev(p + d): the content moved by -d. The camera's motion as such an offset:
+    float4 g = gmv.read(uint2(0));
+    float2 gd = -g.xy * 2.0 * g.z;   // (found at 1/8 size)
+    bool useG = dot(gd, gd) > 1e-4;
+    if (contrast < 0.01) { mv.write(float4(-gd, 0, 0), gid); return; }
 
     // the previous vector of this block is a favoured candidate (steadier field)
     float2 h = -hist.read(gid).xy;
     int2 hc = int2(round(h));
+    int2 gc = int2(round(gd));
     float sads[SW * SW];
     float best = 1e9;
-    int2 bd = int2(0);
+    int2 bd = gc;
     for (int dy = -SR; dy <= SR; dy++)
         for (int dx = -SR; dx <= SR; dx++) {
-            float sad = 0;
-            for (int y = 0; y < BS; y++)
-                for (int x = 0; x < BS; x++) {
-                    int2 p = clamp(base + int2(x + dx, y + dy), int2(0), int2(W - 1, H - 1));
-                    sad += abs(blk[y * BS + x] - prev.read(uint2(p)).r);
-                }
-            sad /= float(BS * BS);
-            sad += 0.0015 * float(abs(dx) + abs(dy));
-            if (dx == hc.x && dy == hc.y) sad -= 0.002;
+            int2 d = gc + int2(dx, dy);
+            float sad = BlockSad(blk, prev, base, d, W, H) + 0.0015 * (abs(float(d.x) - gd.x) + abs(float(d.y) - gd.y));
+            if (d.x == hc.x && d.y == hc.y) sad -= 0.002;
             sads[(dy + SR) * SW + (dx + SR)] = sad;
-            if (sad < best) { best = sad; bd = int2(dx, dy); }
+            if (sad < best) { best = sad; bd = d; }
         }
+    // standing still (the HUD, the character the camera follows), also when outside the window
+    if (abs(gc.x) > SR || abs(gc.y) > SR) {
+        float z = BlockSad(blk, prev, base, int2(0), W, H) + 0.0015 * (abs(gd.x) + abs(gd.y));
+        if (z < best) { best = z; bd = int2(0); }
+    }
+    float b0 = BlockSad(blk, prev, base, bd, W, H);
+    if (useG) {
+        float good = contrast * 0.4;   // only a close match counts as one
+        // the camera's motion itself, between pixels: a thin repeating detail only matches at its exact shift
+        float sg = BlockSadF(blk, prev, base, gd, W, H);
+        if (sg + 0.0015 * 0.25 < best && sg < b0 && sg < good) { mv.write(float4(-gd, 1, 0), gid); return; }
+        // A repeating pattern (fence, bricks) also matches one period further away, and then just as well one period
+        // the other way: if the mirror image of the guess around the camera's motion matches about as well, the
+        // guess is a look-alike and the camera's motion is the real one.
+        if (length(float2(bd) - gd) > 1.5 && b0 < good) {
+            int2 m = int2(round(2.0 * gd - float2(bd)));
+            float sm = min(BlockSad(blk, prev, base, m, W, H),
+                           min(min(BlockSad(blk, prev, base, m + int2(1, 0), W, H), BlockSad(blk, prev, base, m - int2(1, 0), W, H)),
+                               min(BlockSad(blk, prev, base, m + int2(0, 1), W, H), BlockSad(blk, prev, base, m - int2(0, 1), W, H))));
+            int2 u = int2(round(normalize(float2(bd) - gd) * 2.0));
+            float sref = 0.5 * (BlockSad(blk, prev, base, bd + u, W, H) + BlockSad(blk, prev, base, bd - u, W, H));
+            if (sm - b0 < 0.35 * max(sref - b0, 0.0) + 0.004) { mv.write(float4(-gd, 1, 0), gid); return; }
+        }
+    }
+    // no real match anywhere (smoke, sparks, rain, a flash): the guess is noise; a stand-in instead
+    if (b0 > 0.9 * contrast) { mv.write(float4(useG ? -gd : float2(0), 0, 0), gid); return; }
     float2 sub = float2(0);
-    if (abs(bd.x) < SR) {
-        float l = sads[(bd.y + SR) * SW + (bd.x - 1 + SR)], r = sads[(bd.y + SR) * SW + (bd.x + 1 + SR)];
-        float den = l - 2.0 * best + r;
-        if (den > 1e-6) sub.x = clamp(0.5 * (l - r) / den, -0.5, 0.5);
+    int2 r = bd - gc;
+    if (abs(r.x) <= SR && abs(r.y) <= SR) {
+        if (abs(r.x) < SR) {
+            float l = sads[(r.y + SR) * SW + (r.x - 1 + SR)], rr = sads[(r.y + SR) * SW + (r.x + 1 + SR)];
+            float den = l - 2.0 * best + rr;
+            if (den > 1e-6) sub.x = clamp(0.5 * (l - rr) / den, -0.5, 0.5);
+        }
+        if (abs(r.y) < SR) {
+            float u = sads[(r.y - 1 + SR) * SW + (r.x + SR)], dd = sads[(r.y + 1 + SR) * SW + (r.x + SR)];
+            float den = u - 2.0 * best + dd;
+            if (den > 1e-6) sub.y = clamp(0.5 * (u - dd) / den, -0.5, 0.5);
+        }
     }
-    if (abs(bd.y) < SR) {
-        float u = sads[(bd.y - 1 + SR) * SW + (bd.x + SR)], d = sads[(bd.y + 1 + SR) * SW + (bd.x + SR)];
-        float den = u - 2.0 * best + d;
-        if (den > 1e-6) sub.y = clamp(0.5 * (u - d) / den, -0.5, 0.5);
-    }
-    // cur(p) ~ prev(p + d): the content moved by -d
     float2 d = float2(bd) + sub;
     mv.write(float4(-d.x, -d.y, 1, 0), gid);
 }
@@ -163,7 +298,9 @@ kernel void smoothMV(texture2d<float, access::read> raw [[texture(0)]],
             float4 v = raw.read(uint2(p));
             if (v.z > 0.5) { xs[n] = v.x; ys[n] = v.y; n++; }
         }
-    float2 m = float2(0);
+    // too few matched blocks around: a stand-in keeps its own value (the camera's motion, or nothing), a lone match 0
+    float4 me = raw.read(gid);
+    float2 m = me.z > 0.5 ? float2(0) : me.xy;
     if (n >= 3) {
         for (int i = 1; i < n; i++) {
             float kx = xs[i]; int j = i - 1;
@@ -261,12 +398,20 @@ final class Renderer {
     let psoDown: MTLComputePipelineState
     let psoMotion: MTLComputePipelineState
     let psoSmooth: MTLComputePipelineState
+    let psoSoft: MTLComputePipelineState
+    let psoGSad: MTLComputePipelineState
+    let psoGPick: MTLComputePipelineState
     let psoDraw: MTLRenderPipelineState
     var lumaCur: MTLTexture?
     var lumaPrev: MTLTexture?
     var mvRaw: MTLTexture?
     var mvA: MTLTexture?
     var mvB: MTLTexture?
+    var softCur: MTLTexture?    // 1/8-size smoothed luma for the camera's overall motion (swapped like the luma)
+    var softPrev: MTLTexture?
+    var glob: MTLTexture?       // how well each of 25 x 25 overall shifts matches
+    var gmvA: MTLTexture?       // the camera's motion: last frame's, this frame's
+    var gmvB: MTLTexture?
     var colorPrev: MTLTexture?
     var texW = 0
     var texH = 0
@@ -284,6 +429,9 @@ final class Renderer {
             psoDown = try dev.makeComputePipelineState(function: lib.makeFunction(name: "downLuma")!)
             psoMotion = try dev.makeComputePipelineState(function: lib.makeFunction(name: "motion")!)
             psoSmooth = try dev.makeComputePipelineState(function: lib.makeFunction(name: "smoothMV")!)
+            psoSoft = try dev.makeComputePipelineState(function: lib.makeFunction(name: "softLuma")!)
+            psoGSad = try dev.makeComputePipelineState(function: lib.makeFunction(name: "globalSad")!)
+            psoGPick = try dev.makeComputePipelineState(function: lib.makeFunction(name: "globalPick")!)
             let rd = MTLRenderPipelineDescriptor()
             rd.vertexFunction = lib.makeFunction(name: "vsMain")
             rd.fragmentFunction = lib.makeFunction(name: "fsMain")
@@ -304,6 +452,17 @@ final class Renderer {
         return device.makeTexture(descriptor: d)
     }
 
+    // a 1x1 picture that starts at zero (no camera motion known yet)
+    func makeZeroPixel() -> MTLTexture? {
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: 1, height: 1, mipmapped: false)
+        d.usage = [.shaderRead, .shaderWrite]
+        d.storageMode = .managed
+        guard let t = device.makeTexture(descriptor: d) else { return nil }
+        var zero = [UInt16](repeating: 0, count: 4)
+        t.replace(region: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0, withBytes: &zero, bytesPerRow: 8)
+        return t
+    }
+
     func ensure(_ w: Int, _ h: Int) {
         if w == texW && h == texH { return }
         texW = w
@@ -316,6 +475,11 @@ final class Renderer {
         mvA = makeTex(.rgba16Float, bw, bh)
         mvB = makeTex(.rgba16Float, bw, bh)
         colorPrev = makeTex(.bgra8Unorm, w, h)
+        softCur = makeTex(.r16Float, (lw + 1) / 2, (lh + 1) / 2)
+        softPrev = makeTex(.r16Float, (lw + 1) / 2, (lh + 1) / 2)
+        glob = makeTex(.r32Float, 25, 25)
+        gmvA = makeZeroPixel()
+        gmvB = makeZeroPixel()
         hasPrev = false
         log("capture \(w)x\(h), motion field \(bw)x\(bh)")
     }
@@ -336,6 +500,7 @@ final class Renderer {
               let cvt = cvTex, let cur = CVMetalTextureGetTexture(cvt) else { return }
         ensure(w, h)
         guard let lumaCur = lumaCur, let lumaPrev = lumaPrev, let mvRaw = mvRaw, let mvA = mvA, let mvB = mvB,
+              let softCur = softCur, let softPrev = softPrev, let glob = glob, let gmvA = gmvA, let gmvB = gmvB,
               let colorPrev = colorPrev, let cb = queue.makeCommandBuffer() else { return }
         let size = CGSize(width: w, height: h)
         if layer.device == nil { layer.device = device }
@@ -345,11 +510,24 @@ final class Renderer {
             enc.setTexture(cur, index: 0)
             enc.setTexture(lumaCur, index: 1)
             dispatch(enc, psoDown, lumaCur.width, lumaCur.height)
+            enc.setTexture(lumaCur, index: 0)
+            enc.setTexture(softCur, index: 1)
+            dispatch(enc, psoSoft, softCur.width, softCur.height)
             if hasPrev {
+                // the camera's overall motion first: it guides the search, so repetitive textures do not tear
+                enc.setTexture(softCur, index: 0)
+                enc.setTexture(softPrev, index: 1)
+                enc.setTexture(glob, index: 2)
+                dispatch(enc, psoGSad, 25, 25)
+                enc.setTexture(glob, index: 0)
+                enc.setTexture(gmvA, index: 1)
+                enc.setTexture(gmvB, index: 2)
+                dispatch(enc, psoGPick, 1, 1)
                 enc.setTexture(lumaCur, index: 0)
                 enc.setTexture(lumaPrev, index: 1)
                 enc.setTexture(mvRaw, index: 2)
                 enc.setTexture(mvA, index: 3)
+                enc.setTexture(gmvB, index: 4)
                 dispatch(enc, psoMotion, mvRaw.width, mvRaw.height)
                 enc.setTexture(mvRaw, index: 0)
                 enc.setTexture(mvA, index: 1)
@@ -391,9 +569,13 @@ final class Renderer {
         if hasPrev {
             self.mvA = mvB
             self.mvB = mvA
+            self.gmvA = gmvB
+            self.gmvB = gmvA
         }
         self.lumaCur = lumaPrev
         self.lumaPrev = lumaCur
+        self.softCur = softPrev
+        self.softPrev = softCur
         hasPrev = true
 
         frames += 1
@@ -477,7 +659,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, SCStre
     }
 
     func applicationDidFinishLaunching(_ note: Notification) {
-        log("SecretBlox 1.3 started (macOS \(ProcessInfo.processInfo.operatingSystemVersionString))")
+        log("SecretBlox 1.4 started (macOS \(ProcessInfo.processInfo.operatingSystemVersionString))")
         renderer = Renderer()
         if renderer == nil { statusText = T("Errore: Metal non disponibile", "Error: Metal not available") }
 
@@ -963,6 +1145,59 @@ func selfTest() -> Int32 {
     print(String(format: "SELFTEST: rain covered %.2f (must stay near 0), moving scene blurred %.2f", rainA, sceneA))
     if rainA > 0.15 { print("SELFTEST FAILED: the rain gets smeared"); return 1 }
     if sceneA < 0.3 { print("SELFTEST FAILED: the moving scene is not blurred"); return 1 }
+
+    // Fence: thin bars every 14 px in front of a scene of big shapes, the camera turning fast (26 px a frame, past the
+    // block search range on its own): the bars must move with the camera, not jump to a look-alike one bar away.
+    func makeFenceFrame(_ offset: Int) -> CVPixelBuffer? {
+        var pb: CVPixelBuffer?
+        let attrs: [String: Any] = [kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
+                                    kCVPixelBufferMetalCompatibilityKey as String: true]
+        guard CVPixelBufferCreate(nil, w, h, kCVPixelFormatType_32BGRA, attrs as CFDictionary, &pb) == kCVReturnSuccess,
+              let p = pb else { return nil }
+        CVPixelBufferLockBaseAddress(p, [])
+        let base = CVPixelBufferGetBaseAddress(p)!.assumingMemoryBound(to: UInt8.self)
+        let stride = CVPixelBufferGetBytesPerRow(p)
+        for y in 0..<h {
+            for x in 0..<w {
+                let sx = x - offset + 4000
+                var v = UInt32(truncatingIfNeeded: ((sx / 24) &* 73856093) ^ ((y / 24) &* 19349663))
+                v = (v ^ (v >> 13)) &* 1274126177
+                var c = UInt8(truncatingIfNeeded: 60 + (v >> 24) * 150 / 255)
+                let rail = (130..<136).contains(y) || (226..<232).contains(y)
+                if (120..<240).contains(y) && (sx % 14 < 4 || rail) { c = 25 }
+                let o = y * stride + x * 4
+                base[o] = c; base[o + 1] = c; base[o + 2] = c; base[o + 3] = 255
+            }
+        }
+        CVPixelBufferUnlockBaseAddress(p, [])
+        return p
+    }
+    r.reset()
+    let fenceShift = 26
+    for f in 0..<5 {
+        guard let p = makeFenceFrame(f * fenceShift) else { return 1 }
+        r.process(p, layer: layer, amountPct: 100)
+    }
+    guard let fmv = r.mvA, let cb3 = r.queue.makeCommandBuffer(), let bl3 = cb3.makeBlitCommandEncoder() else { return 1 }
+    let fbpr = fmv.width * 8
+    guard let fbuf = r.device.makeBuffer(length: fbpr * fmv.height, options: .storageModeShared) else { return 1 }
+    bl3.copy(from: fmv, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
+             sourceSize: MTLSize(width: fmv.width, height: fmv.height, depth: 1),
+             to: fbuf, destinationOffset: 0, destinationBytesPerRow: fbpr, destinationBytesPerImage: fbpr * fmv.height)
+    bl3.endEncoding()
+    cb3.commit()
+    cb3.waitUntilCompleted()
+    let fpx = fbuf.contents().assumingMemoryBound(to: UInt16.self)
+    var fGood = 0, fTotal = 0
+    for y in 4...6 {   // blocks over the fence (rows 128-223)
+        for x in 1..<(fmv.width - 1) {
+            let i = (y * fmv.width + x) * 4
+            fTotal += 1
+            if abs(halfToFloat(fpx[i]) - Float(fenceShift) / 4) < 1.0 && abs(halfToFloat(fpx[i + 1])) < 1.0 { fGood += 1 }
+        }
+    }
+    print("SELFTEST: fence blocks moving with the camera \(fGood)/\(fTotal)")
+    if Double(fGood) < 0.8 * Double(fTotal) { print("SELFTEST FAILED: the fence tears (look-alike motion)"); return 1 }
     print("SELFTEST PASSED")
     return 0
 }

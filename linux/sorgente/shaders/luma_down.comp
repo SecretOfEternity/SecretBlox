@@ -1,8 +1,13 @@
 layout(set = 0, binding = 4, r32f) uniform writeonly image2D outImg;
+// Half size with a 4 x 4 binomial filter (1 3 3 1): a plain 2 x 2 average lets fine repeating detail (fence bars,
+// bricks) fold into a coarser moire that moves at the wrong speed, and the coarse levels then follow it.
 void main() {
     ivec2 p = Pix();
     if (Outside(p)) return;
-    ivec2 q = p * 2;
-    float s = LoadL(t0, q) + LoadL(t0, q + ivec2(1, 0)) + LoadL(t0, q + ivec2(0, 1)) + LoadL(t0, q + ivec2(1, 1));
-    imageStore(outImg, p, vec4(s * 0.25));
+    const float k[4] = float[4](1.0, 3.0, 3.0, 1.0);
+    ivec2 q = p * 2 - 1;
+    float s = 0.0;
+    for (int y = 0; y < 4; y++)
+        for (int x = 0; x < 4; x++) s += k[x] * k[y] * LoadL(t0, q + ivec2(x, y));
+    imageStore(outImg, p, vec4(s / 64.0));
 }

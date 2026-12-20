@@ -19,6 +19,17 @@ float Sad5(float c[25], ivec2 p, ivec2 d) {
     for (int j = 0; j < 25; j++) s += abs(c[j] - LoadL(t1, p + ivec2(j % 5 - 2, j / 5 - 2) - d));
     return s;
 }
+// luma between texels (bilinear by hand: 32-bit float images need not be filterable)
+float LoadLF(sampler2D t, vec2 q) {
+    vec2 f = floor(q), a = q - f;
+    ivec2 i = ivec2(f);
+    return mix(mix(LoadL(t, i), LoadL(t, i + ivec2(1, 0)), a.x), mix(LoadL(t, i + ivec2(0, 1)), LoadL(t, i + ivec2(1, 1)), a.x), a.y);
+}
+float Sad3F(float c[9], ivec2 p, vec2 d) {
+    float s = 0.0;
+    for (int j = 0; j < 9; j++) s += abs(c[j] - LoadLF(t1, vec2(p + ivec2(j % 3 - 1, j / 3 - 1)) - d));
+    return s;
+}
 float Sad3(float c[9], ivec2 p, ivec2 d) {
     float s = 0.0;
     for (int j = 0; j < 9; j++) s += abs(c[j] - LoadL(t1, p + ivec2(j % 3 - 1, j / 3 - 1) - d));
@@ -30,6 +41,13 @@ ivec2 PredictedAt(ivec2 q) {
     return ivec2(round(texelFetch(t2, q, 0).xy * 2.0));
 }
 ivec2 Predicted(ivec2 p) { return PredictedAt(p / 2); }
+// The camera's overall motion carried down the pyramid in .zw of the motion textures (full-size pixels, already
+// scaled by its confidence), at this level's size. Penalties are measured from it, so repetitive textures and flat
+// areas follow the camera; zero when there is no clear overall motion (then penalties are measured from pred).
+vec2 GlobalHere(ivec2 p) {
+    ivec2 sz = textureSize(t2, 0);
+    return texelFetch(t2, clamp(p / 2, ivec2(0), sz - 1), 0).zw / (4.0 * pc.level);
+}
 ivec2 Temporal(ivec2 p) {
     ivec2 sz = textureSize(t3, 0);
     ivec2 q = clamp(ivec2((vec2(p) + 0.5) * pc.level), ivec2(0), sz - 1);

@@ -3,31 +3,67 @@ void main() {
     ivec2 p = Pix();
     if (Outside(p)) return;
     ivec2 pred = Predicted(p);
+    vec2 gfull = texelFetch(t2, clamp(p / 2, ivec2(0), textureSize(t2, 0) - 1), 0).zw;
+    vec2 gl = GlobalHere(p);
+    bool useG = dot(gfull, gfull) > 1e-4;
+    vec2 centre = vec2(pred);
     float c[9];
     for (int j = 0; j < 9; j++) c[j] = LoadL(t0, p + ivec2(j % 3 - 1, j / 3 - 1));
     float c25[25];
     for (int j = 0; j < 25; j++) c25[j] = j < 9 ? c[j] : 0.0;
-    if (Contrast(c25, 9) < 0.006) { imageStore(outImg, p, vec4(vec2(pred), 0.0, 0.0)); return; }
+    // .z = 1: this block matched (a vector to trust); 0: a stand-in, which the next pass replaces with what the
+    // trusted blocks around it say
+    if (Contrast(c25, 9) < 0.006) { imageStore(outImg, p, vec4(useG ? gl : vec2(pred), 0.0, 0.0)); return; }
     float best = 1e9;
     ivec2 bd = pred;
     for (int dy = -1; dy <= 1; dy++)
         for (int dx = -1; dx <= 1; dx++) {
-            float s = Sad3(c, p, pred + ivec2(dx, dy)) + pc.lambda * 9.0 * length(vec2(dx, dy));
-            if (s < best) { best = s; bd = pred + ivec2(dx, dy); }
+            ivec2 d = pred + ivec2(dx, dy);
+            float s = Sad3(c, p, d) + pc.lambda * 9.0 * length(vec2(d) - centre);
+            if (s < best) { best = s; bd = d; }
         }
     ivec2 q = p / 2, off = (p & 1) * 2 - 1;
-    ivec2 cand[4] = ivec2[4](PredictedAt(q + ivec2(off.x, 0)), PredictedAt(q + ivec2(0, off.y)), PredictedAt(q + off), Temporal(p));
-    for (int k = 0; k < 4; k++) {
-        float s = Sad3(c, p, cand[k]) + pc.lambda * 9.0;
+    ivec2 cand[5] = ivec2[5](PredictedAt(q + ivec2(off.x, 0)), PredictedAt(q + ivec2(0, off.y)), PredictedAt(q + off),
+                             Temporal(p), ivec2(round(gl)));
+    for (int k = 0; k < 5; k++) {
+        float s = Sad3(c, p, cand[k]) + pc.lambda * 9.0 * (0.25 + length(vec2(cand[k]) - centre));
         if (s < best) { best = s; bd = cand[k]; }
     }
-    float zero = Sad3(c, p, ivec2(0)), b0 = Sad3(c, p, bd);
-    if (zero <= b0 + 9.0 * 0.002) { imageStore(outImg, p, vec4(0.0)); return; }
+    float tie = dot(vec2(pred), vec2(pred)) <= 2.0 ? 9.0 * 0.002 : 0.0;
+    float b0 = Sad3(c, p, bd);
+    if (Sad3(c, p, ivec2(0)) <= b0 + tie) { bd = ivec2(0); b0 = Sad3(c, p, bd); }
+    if (useG) {
+        // only a close match counts as one: on fine detail that matches nowhere well, the guesses are just noise
+        float good = 9.0 * Contrast(c25, 9) * 0.4;
+        // the camera's motion itself, between texels: a thin repeating detail (a fence bar is one texel wide here)
+        // only matches at its exact shift
+        float sg = Sad3F(c, p, gl);
+        if (sg + pc.lambda * 9.0 * 0.25 < best && sg < b0 && sg < good) { imageStore(outImg, p, vec4(gl, 1.0, 0.0)); return; }
+        // A repeating pattern (fence, bricks, tiles) moving with the camera also matches one period further away, and
+        // then just as well one period the other way: if the mirror image of the guess around the camera's motion
+        // matches about as well, the guess is a look-alike and the camera's motion is the real one. Something really
+        // moving on its own (or standing still, like the HUD) has no such twin.
+        if (length(vec2(bd) - gl) > 1.5 && b0 < good) {
+            ivec2 m = ivec2(round(2.0 * gl - vec2(bd)));
+            float sm = min(Sad3(c, p, m), min(min(Sad3(c, p, m + ivec2(1, 0)), Sad3(c, p, m - ivec2(1, 0))),
+                                              min(Sad3(c, p, m + ivec2(0, 1)), Sad3(c, p, m - ivec2(0, 1)))));
+            // "about as well" compared with how much worse a shift 2 texels off the guess along the same line is
+            ivec2 u = ivec2(round(normalize(vec2(bd) - gl) * 2.0));
+            float sref = 0.5 * (Sad3(c, p, bd + u) + Sad3(c, p, bd - u));
+            if (sm - b0 < 0.35 * max(sref - b0, 0.0) + 9.0 * 0.004) { imageStore(outImg, p, vec4(gl, 1.0, 0.0)); return; }
+        }
+    }
+    // No real match anywhere (smoke, sparks, rain, a flash, the game's own frame blending: the block looks different
+    // from one frame to the next): the guess is noise, and noise vectors smear blocks of the picture in random
+    // directions. Such a block is a stand-in: the trusted blocks around it decide (the camera's motion, or nothing
+    // when it is unclear, if none is trusted).
+    if (b0 > 0.9 * 9.0 * Contrast(c25, 9)) { imageStore(outImg, p, vec4(useG ? gl : vec2(0.0), 0.0, 0.0)); return; }
+    if (bd == ivec2(0)) { imageStore(outImg, p, vec4(0.0, 0.0, 1.0, 0.0)); return; }
     float xm = Sad3(c, p, bd + ivec2(-1, 0)), xp = Sad3(c, p, bd + ivec2(1, 0));
     float ym = Sad3(c, p, bd + ivec2(0, -1)), yp = Sad3(c, p, bd + ivec2(0, 1));
     vec2 sub = vec2(0.0);
     float dxn = xm - 2.0 * b0 + xp, dyn = ym - 2.0 * b0 + yp;
     if (dxn > 1e-4) sub.x = clamp(0.5 * (xm - xp) / dxn, -0.5, 0.5);
     if (dyn > 1e-4) sub.y = clamp(0.5 * (ym - yp) / dyn, -0.5, 0.5);
-    imageStore(outImg, p, vec4(vec2(bd) + sub, 0.0, 0.0));
+    imageStore(outImg, p, vec4(vec2(bd) + sub, 1.0, 0.0));
 }

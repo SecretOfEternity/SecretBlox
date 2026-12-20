@@ -276,13 +276,92 @@ float LumaFromColor(float4 pos : SV_Position) : SV_Target {
     return s * 0.25;
 }
 
-// grey -> grey at half size (one bilinear sample averages 2x2)
-float LumaDown(float4 pos : SV_Position) : SV_Target {
-    return t0.SampleLevel(sLin, pos.xy * 2.0 / srcSize, 0).r;
-}
-
 float LoadL(Texture2D t, int2 p) {
     return t.Load(int3(clamp(p, int2(0, 0), int2(srcSize) - 1), 0)).r;
+}
+
+// grey -> grey at half size with a 4x4 binomial filter (1 3 3 1): a plain 2x2 average lets fine repeating detail
+// (fence bars, bricks) fold into a coarser moire that moves at the wrong speed, and the coarse levels then follow it
+float LumaDown(float4 pos : SV_Position) : SV_Target {
+    static const float k[4] = {1.0, 3.0, 3.0, 1.0};
+    int2 q = int2(pos.xy) * 2 - 1;
+    float s = 0;
+    [unroll] for (int y = 0; y < 4; y++)
+        [unroll] for (int x = 0; x < 4; x++) s += k[x] * k[y] * LoadL(t0, q + int2(x, y));
+    return s / 64.0;
+}
+
+// The picture the camera's overall motion is measured on: 1/8 size, filtered properly (Gaussian, sigma 2 texels of
+// the 1/4 level, t0) so that fine repeating detail is smoothed away instead of folding into a moire.
+float LumaSoft(float4 pos : SV_Position) : SV_Target {
+    int2 p = int2(pos.xy);
+    float s = 0, wsum = 0;
+    [unroll] for (int y = -4; y <= 5; y++)
+        [unroll] for (int x = -4; x <= 5; x++) {
+            float2 o = float2(x, y) - 0.5;
+            float w = exp(-dot(o, o) / 8.0);
+            s += w * LoadL(t0, p * 2 + int2(x, y));
+            wsum += w;
+        }
+    return s / wsum;
+}
+
+// The camera's overall motion, step 1: one pixel per candidate shift (dx, dy) in -12..12 (at 1/8 size, so up to 96 px
+// a frame): the mean difference over the whole picture (t0 this frame, t1 the previous one, both from LumaSoft).
+// Big things (posts, signs, edges) decide it, so fine repeating textures that fool small blocks follow the camera.
+float Global(float4 pos : SV_Position) : SV_Target {
+    int2 d = int2(pos.xy) - 12;
+    int2 sz = int2(srcSize);
+    int st = max(1, (int)ceil(sqrt(sz.x * sz.y / 8000.0)));   // big screens: every 2nd/3rd... pixel (it is smooth)
+    float s = 0, n = 0;
+    [loop] for (int y = max(0, d.y); y < min(sz.y, sz.y + d.y); y += st)
+        [loop] for (int x = max(0, d.x); x < min(sz.x, sz.x + d.x); x += st) {
+            s += abs(t0.Load(int3(x, y, 0)).r - t1.Load(int3(int2(x, y) - d, 0)).r);
+            n += 1;
+        }
+    return n > 0 ? s / n : 0;
+}
+
+// Step 2: the best of the 25 x 25 shifts (t0), sub-pixel, and how sure it is (z: 0 = no clear overall motion).
+// t1 = the previous frame's result: when several shifts match equally well, the one closest to it wins.
+float G(int2 i) { return t0.Load(int3(i, 0)).r; }
+float4 GlobalPick(float4 pos : SV_Position) : SV_Target {
+    float b = 1e9;
+    int2 bi = int2(12, 12);
+    [loop] for (int y = 0; y < 25; y++)
+        [loop] for (int x = 0; x < 25; x++)
+            if (G(int2(x, y)) < b) { b = G(int2(x, y)); bi = int2(x, y); }
+    float mx = 0, my = 0;   // the typical difference along each axis through the best shift
+    [loop] for (int k = 0; k < 25; k++) { mx += G(int2(k, bi.y)); my += G(int2(bi.x, k)); }
+    mx /= 25.0;
+    my /= 25.0;
+    float tol = 0.05 * max(min(mx, my) - b, 0.0);
+    float4 prev = t1.Load(int3(0, 0, 0));
+    float2 ref = prev.z > 0.3 ? prev.xy : float2(0, 0);
+    float bestD = 1e9;
+    int2 pick = bi;
+    [loop] for (int y2 = 0; y2 < 25; y2++)
+        [loop] for (int x2 = 0; x2 < 25; x2++) {
+            float sv = G(int2(x2, y2));
+            if (sv > b + tol) continue;
+            float dd = length(float2(x2 - 12, y2 - 12) - ref) + sv / max(b + tol, 1e-6) * 1e-3;
+            if (dd < bestD) { bestD = dd; pick = int2(x2, y2); }
+        }
+    bi = pick;
+    float b0 = G(bi);
+    float2 sub = float2(0, 0);   // V fit: a mean absolute difference grows linearly away from the true shift
+    if (bi.x > 0 && bi.x < 24) {
+        float l = G(bi - int2(1, 0)), r = G(bi + int2(1, 0)), dn = 2.0 * (max(l, r) - b0);
+        if (dn > 1e-6) sub.x = clamp((l - r) / dn, -0.5, 0.5);
+    }
+    if (bi.y > 0 && bi.y < 24) {
+        float u = G(bi - int2(0, 1)), w = G(bi + int2(0, 1)), dn = 2.0 * (max(u, w) - b0);
+        if (dn > 1e-6) sub.y = clamp((u - w) / dn, -0.5, 0.5);
+    }
+    // distinct from the other shifts along each axis on its own: 0 when either direction is unclear
+    float cx = mx > 1e-5 ? (mx - b0) / mx : 0.0, cy = my > 1e-5 ? (my - b0) / my : 0.0;
+    float conf = saturate(min(cx, cy) * 2.5);
+    return float4(float2(bi - 12) + sub, conf, 0);
 }
 
 // Block matching. Motion v means: what is at p now was at p - v in the previous frame.
@@ -296,6 +375,19 @@ float Sad5(float c[25], int2 p, int2 d) {
 float Sad3(float c[9], int2 p, int2 d) {
     float s = 0;
     [unroll] for (int j = 0; j < 9; j++) s += abs(c[j] - LoadL(t1, p + int2(j % 3 - 1, j / 3 - 1) - d));
+    return s;
+}
+
+// grey between texels (bilinear by hand, the same maths as the Linux version)
+float LoadLF(Texture2D t, float2 q) {
+    float2 f = floor(q), a = q - f;
+    int2 i = int2(f);
+    return lerp(lerp(LoadL(t, i), LoadL(t, i + int2(1, 0)), a.x), lerp(LoadL(t, i + int2(0, 1)), LoadL(t, i + int2(1, 1)), a.x), a.y);
+}
+
+float Sad3F(float c[9], int2 p, float2 d) {
+    float s = 0;
+    [unroll] for (int j = 0; j < 9; j++) s += abs(c[j] - LoadLF(t1, float2(p + int2(j % 3 - 1, j / 3 - 1)) - d));
     return s;
 }
 
@@ -341,60 +433,84 @@ int2 PredictedAt(int2 q) {   // a neighbour's prediction, for blocks on the edge
     return int2(round(t2.Load(int3(q, 0)).xy * 2.0));
 }
 
-// coarsest level (1/32): search everything within 4 texels (= 128 screen px)
-float2 MotionCoarse(float4 pos : SV_Position) : SV_Target {
+// The camera's overall motion, carried down the pyramid in .zw of the motion pictures (full-size pixels, already
+// scaled by its confidence): at the coarser level's spot (t2), in full-size pixels, and in this level's texels.
+float2 GlobalFull(int2 p) {
+    uint w, h;
+    t2.GetDimensions(w, h);
+    return t2.Load(int3(clamp(p / 2, int2(0, 0), int2(w, h) - 1), 0)).zw;
+}
+
+// coarsest level (1/32): search within 4 texels (= 128 screen px) around the camera's overall motion (t2: found at
+// 1/8 size, with its confidence); costs grow with the distance from it, so flat or repetitive blocks follow the camera
+float4 MotionCoarse(float4 pos : SV_Position) : SV_Target {
     int2 p = int2(pos.xy);
     float c[25];
     [unroll] for (int j = 0; j < 25; j++) c[j] = LoadL(t0, p + int2(j % 5 - 2, j / 5 - 2));
-    float zero = Sad5(c, p, int2(0, 0));
-    float best = zero;
+    float4 g = t2.Load(int3(0, 0, 0));
+    float2 gv = g.xy * 0.25 * g.z;
+    int2 gc = int2(round(gv));
+    float best = Sad5(c, p, int2(0, 0)) + lambda * 25.0 * length(gv);
     int2 bd = int2(0, 0);
     [loop] for (int dy = -4; dy <= 4; dy++) {
         [loop] for (int dx = -4; dx <= 4; dx++) {
-            float s = Sad5(c, p, int2(dx, dy)) + lambda * 25.0 * length(float2(dx, dy));
-            if (s < best) { best = s; bd = int2(dx, dy); }
+            int2 d = gc + int2(dx, dy);
+            float s = Sad5(c, p, d) + lambda * 25.0 * length(float2(d) - gv);
+            if (s < best) { best = s; bd = d; }
         }
     }
     int2 tc = Temporal(p);   // fast flicks can go past the search range: last frame's motion is tried too
-    float st = Sad5(c, p, tc) + lambda * 25.0 * 0.5 * length(float2(tc));
+    float st = Sad5(c, p, tc) + lambda * 25.0 * 0.5 * length(float2(tc) - gv);
     if (st < best) bd = tc;
-    return float2(bd);
+    return float4(float2(bd), g.xy * 8.0 * g.z);   // .zw: the overall motion in full-size pixels
 }
 
 // middle levels: refine the prediction from the coarser level within 2 texels
-float2 MotionRefine(float4 pos : SV_Position) : SV_Target {
+float4 MotionRefine(float4 pos : SV_Position) : SV_Target {
     int2 p = int2(pos.xy);
     int2 pred = Predicted(p);
+    float2 gfull = GlobalFull(p), gl = gfull / (4.0 * level);
+    bool useG = dot(gfull, gfull) > 1e-4;
+    float2 centre = useG ? gl : float2(pred);   // costs are measured from the camera's motion when it is clear
     float c[25];
     [unroll] for (int j = 0; j < 25; j++) c[j] = LoadL(t0, p + int2(j % 5 - 2, j / 5 - 2));
-    if (Contrast25(c) < 0.006) return float2(pred);   // flat: keep what the coarser level saw
+    if (Contrast25(c) < 0.006) return float4(useG ? gl : float2(pred), gfull);   // flat
     float best = 1e9;
     int2 bd = pred;
     [loop] for (int dy = -2; dy <= 2; dy++) {
         [loop] for (int dx = -2; dx <= 2; dx++) {
-            float s = Sad5(c, p, pred + int2(dx, dy)) + lambda * 25.0 * length(float2(dx, dy));
-            if (s < best) { best = s; bd = pred + int2(dx, dy); }
+            int2 d = pred + int2(dx, dy);
+            float s = Sad5(c, p, d) + lambda * 25.0 * length(float2(d) - centre);
+            if (s < best) { best = s; bd = d; }
         }
     }
-    // the neighbours' predictions and last frame's motion, each at a small cost
-    int2 q = p / 2, off = (p & 1) * 2 - 1;   // the coarse neighbours on this texel's side
-    int2 cand[4] = {PredictedAt(q + int2(off.x, 0)), PredictedAt(q + int2(0, off.y)), PredictedAt(q + off), Temporal(p)};
-    [unroll] for (int k = 0; k < 4; k++) {
-        float s = Sad5(c, p, cand[k]) + lambda * 25.0;
+    // the neighbours' predictions, last frame's motion and the camera's motion, each at a small cost
+    int2 q = p / 2, off = (p & 1) * 2 - 1;
+    int2 cand[5] = {PredictedAt(q + int2(off.x, 0)), PredictedAt(q + int2(0, off.y)), PredictedAt(q + off), Temporal(p),
+                    int2(round(gl))};
+    [unroll] for (int k = 0; k < 5; k++) {
+        float s = Sad5(c, p, cand[k]) + lambda * 25.0 * (0.25 + length(float2(cand[k]) - centre));
         if (s < best) { best = s; bd = cand[k]; }
     }
-    float zero = Sad5(c, p, int2(0, 0));   // still things stay still
-    if (zero <= best + 25.0 * 0.002) bd = int2(0, 0);
-    return float2(bd);
+    // standing still wins ties (HUD, things the camera follows), but not for free while the camera clearly moves
+    float tie = dot(float2(pred), float2(pred)) <= 2.0 ? 25.0 * 0.002 : 0.0;
+    float zero = Sad5(c, p, int2(0, 0)) + (useG ? lambda * 25.0 * length(centre) : 0.0);
+    if (zero <= best + tie) bd = int2(0, 0);
+    return float4(float2(bd), gfull);
 }
 
 // finest level (1/4): refine within 1 texel, then to a fraction of a texel (parabola through the costs)
-float2 MotionFine(float4 pos : SV_Position) : SV_Target {
+float4 MotionFine(float4 pos : SV_Position) : SV_Target {
     int2 p = int2(pos.xy);
     int2 pred = Predicted(p);
+    float2 gfull = GlobalFull(p), gl = gfull / 4.0;
+    bool useG = dot(gfull, gfull) > 1e-4;
     float c[9];
     [unroll] for (int j = 0; j < 9; j++) c[j] = LoadL(t0, p + int2(j % 3 - 1, j / 3 - 1));
-    if (Contrast9(c) < 0.006) return float2(pred);
+    float con = Contrast9(c);
+    // .z = 1: this block matched (a vector to trust); 0: a stand-in, which the next pass replaces with what the
+    // trusted blocks around it say
+    if (con < 0.006) return float4(useG ? gl : float2(pred), 0, 0);
     float best = 1e9;
     int2 bd = pred;
     [loop] for (int dy = -1; dy <= 1; dy++) {
@@ -404,21 +520,47 @@ float2 MotionFine(float4 pos : SV_Position) : SV_Target {
         }
     }
     int2 q = p / 2, off = (p & 1) * 2 - 1;
-    int2 cand[4] = {PredictedAt(q + int2(off.x, 0)), PredictedAt(q + int2(0, off.y)), PredictedAt(q + off), Temporal(p)};
-    [unroll] for (int k = 0; k < 4; k++) {
-        float s = Sad3(c, p, cand[k]) + lambda * 9.0;
+    int2 cand[5] = {PredictedAt(q + int2(off.x, 0)), PredictedAt(q + int2(0, off.y)), PredictedAt(q + off), Temporal(p),
+                    int2(round(gl))};
+    [unroll] for (int k = 0; k < 5; k++) {
+        float s = Sad3(c, p, cand[k]) + lambda * 9.0 * (0.25 + length(float2(cand[k] - pred)));
         if (s < best) { best = s; bd = cand[k]; }
     }
-    float zero = Sad3(c, p, int2(0, 0));
+    float tie = dot(float2(pred), float2(pred)) <= 2.0 ? 9.0 * 0.002 : 0.0;
     float b0 = Sad3(c, p, bd);
-    if (zero <= b0 + 9.0 * 0.002) return float2(0, 0);
+    if (Sad3(c, p, int2(0, 0)) <= b0 + tie) { bd = int2(0, 0); b0 = Sad3(c, p, bd); }
+    if (useG) {
+        float good = 9.0 * con * 0.4;   // only a close match counts as one: fine detail that matches nowhere is noise
+        // the camera's motion itself, between texels: a thin repeating detail (a fence bar is one texel wide here)
+        // only matches at its exact shift
+        float sg = Sad3F(c, p, gl);
+        if (sg + lambda * 9.0 * 0.25 < best && sg < b0 && sg < good) return float4(gl, 1, 0);
+        // A repeating pattern (fence, bricks, tiles) moving with the camera also matches one period further away, and
+        // then just as well one period the other way: if the mirror image of the guess around the camera's motion
+        // matches about as well, the guess is a look-alike and the camera's motion is the real one. Something really
+        // moving on its own (or standing still, like the HUD) has no such twin.
+        if (length(float2(bd) - gl) > 1.5 && b0 < good) {
+            int2 m = int2(round(2.0 * gl - float2(bd)));
+            float sm = min(Sad3(c, p, m), min(min(Sad3(c, p, m + int2(1, 0)), Sad3(c, p, m - int2(1, 0))),
+                                              min(Sad3(c, p, m + int2(0, 1)), Sad3(c, p, m - int2(0, 1)))));
+            int2 u = int2(round(normalize(float2(bd) - gl) * 2.0));
+            float sref = 0.5 * (Sad3(c, p, bd + u) + Sad3(c, p, bd - u));
+            if (sm - b0 < 0.35 * max(sref - b0, 0.0) + 9.0 * 0.004) return float4(gl, 1, 0);
+        }
+    }
+    // No real match anywhere (smoke, sparks, rain, a flash, the game's own frame blending: the block looks different
+    // from one frame to the next): the guess is noise, and noise vectors smear blocks of the picture in random
+    // directions. Such a block is a stand-in: the trusted blocks around it decide (the camera's motion, or nothing
+    // when it is unclear, if none is trusted).
+    if (b0 > 0.9 * 9.0 * con) return float4(useG ? gl : float2(0, 0), 0, 0);
+    if (bd.x == 0 && bd.y == 0) return float4(0, 0, 1, 0);
     float xm = Sad3(c, p, bd + int2(-1, 0)), xp = Sad3(c, p, bd + int2(1, 0));
     float ym = Sad3(c, p, bd + int2(0, -1)), yp = Sad3(c, p, bd + int2(0, 1));
     float2 sub = float2(0, 0);
     float dxn = xm - 2.0 * b0 + xp, dyn = ym - 2.0 * b0 + yp;
     if (dxn > 1e-4) sub.x = clamp(0.5 * (xm - xp) / dxn, -0.5, 0.5);
     if (dyn > 1e-4) sub.y = clamp(0.5 * (ym - yp) / dyn, -0.5, 0.5);
-    return float2(bd) + sub;
+    return float4(float2(bd) + sub, 1, 0);
 }
 
 float2 Med3(float2 a, float2 b, float2 c) { return max(min(a, b), min(max(a, b), c)); }
@@ -427,13 +569,37 @@ float2 LoadM(int2 p) {
     return t0.Load(int3(clamp(p, int2(0, 0), int2(srcSize) - 1), 0)).xy;
 }
 
-// removes stray vectors: median of the 3x3 neighbourhood (median of the row medians)
+float4 LoadM4(int2 p) {
+    return t0.Load(int3(clamp(p, int2(0, 0), int2(srcSize) - 1), 0));
+}
+
 float2 Median(float4 pos : SV_Position) : SV_Target {
     int2 p = int2(pos.xy);
-    float2 r0 = Med3(LoadM(p + int2(-1, -1)), LoadM(p + int2(0, -1)), LoadM(p + int2(1, -1)));
-    float2 r1 = Med3(LoadM(p + int2(-1, 0)), LoadM(p), LoadM(p + int2(1, 0)));
-    float2 r2 = Med3(LoadM(p + int2(-1, 1)), LoadM(p + int2(0, 1)), LoadM(p + int2(1, 1)));
-    return Med3(r0, r1, r2);
+    float4 me = LoadM4(p);
+    if (me.z > 0.5) {   // a trusted vector: removes strays, median of the 3x3 neighbourhood (of the row medians)
+        float2 r0 = Med3(LoadM(p + int2(-1, -1)), LoadM(p + int2(0, -1)), LoadM(p + int2(1, -1)));
+        float2 r1 = Med3(LoadM(p + int2(-1, 0)), LoadM(p), LoadM(p + int2(1, 0)));
+        float2 r2 = Med3(LoadM(p + int2(-1, 1)), LoadM(p + int2(0, 1)), LoadM(p + int2(1, 1)));
+        return Med3(r0, r1, r2);
+    }
+    // a stand-in: the median of the trusted vectors within 2 texels (8 px), if there are enough of them
+    float xs[25], ys[25];
+    int n = 0;
+    [unroll] for (int j = 0; j < 25; j++) {
+        float4 v = LoadM4(p + int2(j % 5 - 2, j / 5 - 2));
+        if (v.z > 0.5) { xs[n] = v.x; ys[n] = v.y; n++; }
+    }
+    if (n < 4) return me.xy;
+    [loop] for (int i = 1; i < n; i++) {
+        float kx = xs[i], ky = ys[i];
+        int k = i - 1;
+        [loop] while (k >= 0 && xs[k] > kx) { xs[k + 1] = xs[k]; k--; }
+        xs[k + 1] = kx;
+        k = i - 1;
+        [loop] while (k >= 0 && ys[k] > ky) { ys[k + 1] = ys[k]; k--; }
+        ys[k + 1] = ky;
+    }
+    return float2(xs[n / 2], ys[n / 2]);
 }
 
 // smooths the field without mixing different motions: neighbours count less the more their motion differs
@@ -441,16 +607,19 @@ float2 Smooth(float4 pos : SV_Position) : SV_Target {
     int2 p = int2(pos.xy);
     float2 vc = LoadM(p);
     float2 acc = float2(0, 0);
-    float wsum = 0;
+    float wsum = 0, wall = 0;
     [unroll] for (int j = 0; j < 25; j++) {
         int2 o = int2(j % 5 - 2, j / 5 - 2);
         float2 v = LoadM(p + o * 2);
         float2 dv = v - vc;
-        float w = exp(-dot(dv, dv) * 0.35 - dot(float2(o), float2(o)) * 0.1);
+        float ws = exp(-dot(float2(o), float2(o)) * 0.1);
+        float w = exp(-dot(dv, dv) * 0.35) * ws;
         acc += v * w;
         wsum += w;
+        wall += ws;
     }
-    return acc / wsum;
+    // how much the neighbourhood agrees with this motion (1 = all the same): a lone, disagreeing vector is shrunk
+    return acc / wsum * smoothstep(0.3, 0.6, wsum / wall);
 }
 
 // steadies the field over time where it agrees with the previous frame (t1)
@@ -546,10 +715,11 @@ struct Tex {
 
 #define LEVELS 4   // grey pyramid: 1/4, 1/8, 1/16, 1/32 of the screen
 
-enum { PS_LUMA_COLOR, PS_LUMA_DOWN, PS_COARSE, PS_REFINE, PS_FINE, PS_MEDIAN, PS_SMOOTH, PS_STEADY, PS_DILATE, PS_COMPOSITE,
-       PS_COUNT };
-static const char* kPsNames[PS_COUNT] = {"LumaFromColor", "LumaDown", "MotionCoarse", "MotionRefine", "MotionFine",
-                                         "Median",        "Smooth",   "Steady",       "Dilate",       "Composite"};
+enum { PS_LUMA_COLOR, PS_LUMA_DOWN, PS_LUMA_SOFT, PS_GLOBAL, PS_GLOBAL_PICK, PS_COARSE, PS_REFINE, PS_FINE, PS_MEDIAN,
+       PS_SMOOTH, PS_STEADY, PS_DILATE, PS_COMPOSITE, PS_COUNT };
+static const char* kPsNames[PS_COUNT] = {"LumaFromColor", "LumaDown", "LumaSoft", "Global",  "GlobalPick",
+                                         "MotionCoarse",  "MotionRefine", "MotionFine", "Median", "Smooth",
+                                         "Steady",        "Dilate",       "Composite"};
 
 struct Params { float srcW, srcH, dstW, dstH, amount, maxLen, lambda, seed, level, pad[3]; };
 
@@ -569,6 +739,9 @@ struct Gpu {
     ID3D11SamplerState* lin = nullptr;
     Tex cur, prev;                    // full-size colour: this frame, the previous one
     Tex luma[2][LEVELS];              // grey pyramids, swapped each frame
+    Tex soft[2];                      // smoothed 1/8-size grey, for the camera's overall motion (swapped like luma)
+    Tex glob;                         // that motion: how well each of 25 x 25 shifts matches
+    Tex gmv[2];                       // that motion: the best shift and how sure it is (this frame's, the last one's)
     Tex motion[LEVELS], med, smooth;  // motion at each level, cleaned, smoothed
     Tex fin[2];                       // steadied over time: this frame's and the previous one's
     Tex dil;                          // spread past edges, for drawing
@@ -613,6 +786,11 @@ static void FreeGpu() {
     for (auto& set : g.luma)
         for (auto& t : set) FreeTex(t);
     for (auto& t : g.motion) FreeTex(t);
+    FreeTex(g.soft[0]);
+    FreeTex(g.soft[1]);
+    FreeTex(g.glob);
+    FreeTex(g.gmv[0]);
+    FreeTex(g.gmv[1]);
     FreeTex(g.med);
     FreeTex(g.smooth);
     FreeTex(g.fin[0]);
@@ -777,7 +955,7 @@ static bool InitGpu(HMONITOR mon) {
         for (int l = 0; l < LEVELS && texOk; l++) {
             texOk = MakeTex(g.luma[0][l], lw, lh, DXGI_FORMAT_R16_FLOAT, true) &&
                     MakeTex(g.luma[1][l], lw, lh, DXGI_FORMAT_R16_FLOAT, true) &&
-                    MakeTex(g.motion[l], lw, lh, DXGI_FORMAT_R16G16_FLOAT, true);
+                    MakeTex(g.motion[l], lw, lh, DXGI_FORMAT_R16G16B16A16_FLOAT, true);   // .zw: camera motion
             lw = (lw + 1) / 2;
             lh = (lh + 1) / 2;
         }
@@ -786,11 +964,18 @@ static bool InitGpu(HMONITOR mon) {
                 MakeTex(g.smooth, mw, mh, DXGI_FORMAT_R16G16_FLOAT, true) &&
                 MakeTex(g.fin[0], mw, mh, DXGI_FORMAT_R16G16_FLOAT, true) &&
                 MakeTex(g.fin[1], mw, mh, DXGI_FORMAT_R16G16_FLOAT, true) &&
-                MakeTex(g.dil, mw, mh, DXGI_FORMAT_R16G16_FLOAT, true);
+                MakeTex(g.dil, mw, mh, DXGI_FORMAT_R16G16_FLOAT, true) &&
+                MakeTex(g.soft[0], g.luma[0][1].w, g.luma[0][1].h, DXGI_FORMAT_R16_FLOAT, true) &&
+                MakeTex(g.soft[1], g.luma[0][1].w, g.luma[0][1].h, DXGI_FORMAT_R16_FLOAT, true) &&
+                MakeTex(g.glob, 25, 25, DXGI_FORMAT_R32_FLOAT, true) &&
+                MakeTex(g.gmv[0], 1, 1, DXGI_FORMAT_R16G16B16A16_FLOAT, true) &&
+                MakeTex(g.gmv[1], 1, 1, DXGI_FORMAT_R16G16B16A16_FLOAT, true);
         if (texOk) {   // no motion known yet
             float zero[4] = {0, 0, 0, 0};
             g.ctx->ClearRenderTargetView(g.fin[0].rtv, zero);
             g.ctx->ClearRenderTargetView(g.fin[1].rtv, zero);
+            g.ctx->ClearRenderTargetView(g.gmv[0].rtv, zero);
+            g.ctx->ClearRenderTargetView(g.gmv[1].rtv, zero);
         }
         if (!texOk) { Log("InitGpu: textures failed"); Release(dxgiDev); break; }
 
@@ -1037,6 +1222,7 @@ static bool Step(UINT timeoutMs) {
     int L = g.lumaIdx, P = 1 - L;
     Pass(g.luma[L][0], PS_LUMA_COLOR, &g.cur, nullptr, nullptr);
     for (int l = 1; l < LEVELS; l++) Pass(g.luma[L][l], PS_LUMA_DOWN, &g.luma[L][l - 1], nullptr, nullptr);
+    Pass(g.soft[L], PS_LUMA_SOFT, &g.luma[L][0], nullptr, nullptr);
 
     ID3D11Texture2D* back = nullptr;
     if (FAILED(g.swap->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&back))) return false;
@@ -1046,7 +1232,10 @@ static bool Step(UINT timeoutMs) {
     if (g.havePrev) {
         // motion, coarse to fine; then cleaned, smoothed, steadied over time and spread past edges
         Tex* last = &g.fin[1 - g.finIdx];
-        Pass(g.motion[LEVELS - 1], PS_COARSE, &g.luma[L][LEVELS - 1], &g.luma[P][LEVELS - 1], nullptr, last,
+        // the camera's overall motion first: it guides the search, so repetitive textures do not tear into blocks
+        Pass(g.glob, PS_GLOBAL, &g.soft[L], &g.soft[P], nullptr);
+        Pass(g.gmv[g.finIdx], PS_GLOBAL_PICK, &g.glob, &g.gmv[1 - g.finIdx], nullptr);
+        Pass(g.motion[LEVELS - 1], PS_COARSE, &g.luma[L][LEVELS - 1], &g.luma[P][LEVELS - 1], &g.gmv[g.finIdx], last,
              (float)(1 << (LEVELS - 1)));
         for (int l = LEVELS - 2; l >= 1; l--)
             Pass(g.motion[l], PS_REFINE, &g.luma[L][l], &g.luma[P][l], &g.motion[l + 1], last, (float)(1 << l));
@@ -1733,7 +1922,7 @@ static void ShowSettings() {
     SendMessageW(lang, CB_ADDSTRING, 0, (LPARAM)L"Italiano");
     SendMessageW(lang, CB_ADDSTRING, 0, (LPARAM)L"English");
     SendMessageW(lang, CB_SETCURSEL, g_language, 0);
-    Ctl(L"STATIC", TR(L"SecretBlox 1.3  ·  resta attivo vicino all'orologio", L"SecretBlox 1.3  ·  stays active next to the clock"),
+    Ctl(L"STATIC", TR(L"SecretBlox 1.4  ·  resta attivo vicino all'orologio", L"SecretBlox 1.4  ·  stays active next to the clock"),
         SS_LEFT, 12, y3 + 70, 380, 20, 0);
     Ctl(L"BUTTON", TR(L"Chiudi", L"Close"), WS_TABSTOP, 448, y3 + 64, 100, 28, IDC_CLOSE);
     UpdateStatus();
@@ -1827,6 +2016,33 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     bool openSettings = wcsstr(cmdLine, L"/settings") != nullptr;
 
+    // "/checkshaders": compiles every shader with this PC's d3dcompiler and writes the result to shaders-check.txt
+    // next to the program (a test: no window, no capture)
+    if (wcsstr(cmdLine, L"/checkshaders")) {
+        WCHAR out[MAX_PATH];
+        swprintf_s(out, L"%lsshaders-check.txt", g_dir);
+        FILE* f = _wfopen(out, L"w");
+        if (!f) return 1;
+        HMODULE m = LoadLibraryW(L"d3dcompiler_47.dll");
+        D3DCompile_t compile = m ? (D3DCompile_t)(void*)GetProcAddress(m, "D3DCompile") : nullptr;
+        int bad = 0;
+        if (!compile) { fprintf(f, "d3dcompiler_47.dll missing\n"); bad++; }
+        for (int i = -1; compile && i < PS_COUNT; i++) {
+            const char* entry = i < 0 ? "VS" : kPsNames[i];
+            ID3DBlob *code = nullptr, *err = nullptr;
+            HRESULT hr = compile(kShaders, sizeof(kShaders) - 1, "blur", nullptr, nullptr, entry, i < 0 ? "vs_5_0" : "ps_5_0",
+                                 1 << 15, 0, &code, &err);
+            fprintf(f, "%s: %s (%u bytes)\n", entry, SUCCEEDED(hr) ? "ok" : "FAILED", code ? (unsigned)code->GetBufferSize() : 0);
+            if (err) fprintf(f, "%.*s\n", (int)err->GetBufferSize(), (const char*)err->GetBufferPointer());
+            if (FAILED(hr)) bad++;
+            Release(code);
+            Release(err);
+        }
+        fprintf(f, bad ? "RESULT: %d FAILED\n" : "RESULT: ALL OK\n", bad);
+        fclose(f);
+        return bad ? 1 : 0;
+    }
+
     // "/restore" (used by the uninstaller): Roblox's original settings back, then quit
     if (wcsstr(cmdLine, L"/restore")) {
         LoadSettings();
@@ -1857,7 +2073,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
     QueryPerformanceFrequency(&g_freq);
     LoadSettings();
     ApplyAutostart();
-    Log("SecretBlox 1.3 start: blur_amount=%d profile=%d first_run=%d", g_amountPct, g_profile, (int)g_firstRun);
+    Log("SecretBlox 1.4 start: blur_amount=%d profile=%d first_run=%d", g_amountPct, g_profile, (int)g_firstRun);
     RetireGameMotionBlur();
     DetectHardware();
 

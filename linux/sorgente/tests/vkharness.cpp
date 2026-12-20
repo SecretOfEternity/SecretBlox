@@ -172,6 +172,50 @@ int main(int argc, char** argv) {
         si.pCommandBuffers = &cb;
         d->QueueSubmit(queue, 1, &si, VK_NULL_HANDLE);
         d->QueueWaitIdle(queue);
+        // SBH_MV=N: the motion field of frame N, as floats; SBH_MV=-N: of every frame from N on
+        int mvAt = getenv("SBH_MV") ? atoi(getenv("SBH_MV")) : 1 << 30;
+        if (mvAt == i || (mvAt < 0 && i >= -mvAt)) {
+            int fw = (int)((s->frameNo - 1) & 1);
+            Img* mvs[7] = {&s->motion[0], &s->fin[fw], &s->dil, &s->gmv[fw], &s->motion[1], &s->motion[2], &s->motion[3]};
+            const char* names[7] = {"mv-fine", "mv-final", "mv-dilated", "mv-global", "mv-l1", "mv-l2", "mv-l3"};
+            for (int k = 0; k < 7; k++) {
+                Img& m = *mvs[k];
+                VkDeviceSize sz = (VkDeviceSize)m.w * m.h * 8;
+                VkBufferCreateInfo b2 = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+                b2.size = sz;
+                b2.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+                VkBuffer mb;
+                d->CreateBuffer(dev, &b2, nullptr, &mb);
+                VkMemoryRequirements r2;
+                d->GetBufferMemoryRequirements(dev, mb, &r2);
+                VkMemoryAllocateInfo a2 = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+                a2.allocationSize = r2.size;
+                a2.memoryTypeIndex = MemType(d, r2.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+                VkDeviceMemory mm;
+                d->AllocateMemory(dev, &a2, nullptr, &mm);
+                d->BindBufferMemory(dev, mb, mm, 0);
+                d->BeginCommandBuffer(cb, &bi);
+                VkBufferImageCopy rr = {};
+                rr.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+                rr.imageExtent = {m.w, m.h, 1};
+                d->CmdCopyImageToBuffer(cb, m.image, VK_IMAGE_LAYOUT_GENERAL, mb, 1, &rr);
+                d->EndCommandBuffer(cb);
+                VkSubmitInfo s2 = {VK_STRUCTURE_TYPE_SUBMIT_INFO};
+                s2.commandBufferCount = 1;
+                s2.pCommandBuffers = &cb;
+                d->QueueSubmit(queue, 1, &s2, VK_NULL_HANDLE);
+                d->QueueWaitIdle(queue);
+                void* pm;
+                d->MapMemory(dev, mm, 0, sz, 0, &pm);
+                snprintf(path, sizeof(path), "%s/%s-%03d.bin", out, names[k], i);
+                FILE* mf = fopen(path, "wb");
+                fwrite(&m.w, 4, 1, mf); fwrite(&m.h, 4, 1, mf); fwrite(pm, 1, sz, mf);
+                fclose(mf);
+                d->UnmapMemory(dev, mm);
+                d->DestroyBuffer(dev, mb, nullptr);
+                d->FreeMemory(dev, mm, nullptr);
+            }
+        }
         snprintf(path, sizeof(path), "%s/f%03d.ppm", out, i);
         FILE* f = fopen(path, "wb");
         fprintf(f, "P6\n%d %d\n255\n", w, h);

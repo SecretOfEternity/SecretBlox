@@ -1,0 +1,20 @@
+layout(set = 0, binding = 4, r32f) uniform writeonly image2D outImg;
+// The camera's overall motion: one thread per candidate shift (dx, dy) in -12..12 (at 1/8 size, so up to 96 px a
+// frame): the mean difference over the whole picture. Big things (posts, signs, edges) decide it, so fine repetitive
+// textures (fences, bricks, grass) that fool small blocks are then matched to the right motion.
+void main() {
+    ivec2 p = Pix();
+    if (Outside(p)) return;
+    ivec2 d = p - ivec2(12);
+    ivec2 sz = ivec2(pc.srcSize);
+    float s = 0.0, n = 0.0;
+    // every pixel whose shifted partner is inside the picture (small windows have little margin to spare); on big
+    // screens only every 2nd/3rd/... pixel (the picture is smooth at this point), about 8000 per shift at most
+    int st = max(1, int(ceil(sqrt(float(sz.x * sz.y) / 8000.0))));
+    for (int y = max(0, d.y); y < min(sz.y, sz.y + d.y); y += st)
+        for (int x = max(0, d.x); x < min(sz.x, sz.x + d.x); x += st) {
+            s += abs(texelFetch(t0, ivec2(x, y), 0).r - texelFetch(t1, ivec2(x, y) - d, 0).r);
+            n += 1.0;
+        }
+    imageStore(outImg, p, vec4(n > 0.0 ? s / n : 0.0));
+}

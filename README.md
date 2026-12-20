@@ -19,7 +19,7 @@
 
 ## What it does
 
-- **In-game motion blur**: when you move or turn the camera, whatever moves is blurred along its own direction of motion. The HUD, chat and anything standing still stay sharp, and so do rain, particles and effects that move on their own. It turns on by itself when you play.
+- **In-game motion blur**: when you move or turn the camera, whatever moves is blurred along its own direction of motion. The HUD, chat and anything standing still stay sharp, and so do rain, particles and effects that move on their own. Fences, brick walls, grass, smoke and sparks no longer tear into blocks: the camera's overall motion guides the estimate. It turns on by itself when you play.
 - **Roblox optimization** (Windows and Linux): it looks at your PC and picks the right profile, from *Max quality* (sharper textures, no FPS cost) to *Max performance* for weak PCs. It only uses FastFlags allowed by Roblox, so there is no ban risk, and it always makes a copy before changing anything. "Restore originals" puts everything back.
 - **English and Italian**: it follows your system's language, and you can change it in the settings.
 
