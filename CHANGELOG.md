@@ -5,6 +5,7 @@ Every version, newest first. In Italian: [CHANGELOG.it.md](CHANGELOG.it.md). The
 ## 1.11.3 alpha — 21/12/2026
 
 - The update log (this one) is inside SecretBlox: the "What's new" button on Windows, Mac, Linux and Android. It opens by itself after every update.
+- Android: the app is now signed with SecretBlox's own key, so the next versions install over this one. If you had 1.11, 1.11.1 or 1.11.2, uninstall it once first (if you used the root optimization, press "Restore originals" before).
 
 ## 1.11.2 alpha — 21/12/2026
 

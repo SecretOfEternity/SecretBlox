@@ -69,6 +69,8 @@ Nel menu delle applicazioni trovi **SecretBlox**: apre la finestra (ultimi gioch
 2. Aggiungi i tuoi giochi: incolla il link di Roblox del gioco (o il suo numero), oppure nell'app di Roblox usa **Condividi** e scegli SecretBlox.
 3. Tocca un gioco e poi **Gioca**, oppure tocca un server nella lista per entrare proprio in quello.
 
+Dalla 1.11.3 l'app è firmata con la chiave di SecretBlox, così le nuove versioni si installano sopra la vecchia. Se avevi installato la 1.11, 1.11.1 o 1.11.2, disinstallala una volta prima di installare la 1.11.3 (se hai usato l'ottimizzazione col root, premi prima "Ripristina originali").
+
 Con il root (Magisk o KernelSU) SecretBlox ottimizza anche Roblox sul telefono, con gli stessi profili e scelte dei computer: solo FastFlag permesse da Roblox, e "Ripristina originali" rimette ogni valore che ha cambiato. Senza root Android non lascia cambiare Roblox a nessuna app. Su Android non c'è il motion blur: dovrebbe registrare lo schermo e disegnare sopra il gioco con un fotogramma di ritardo a 60 FPS.
 
 ---

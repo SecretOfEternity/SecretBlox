@@ -4,6 +4,7 @@ static const WCHAR* const kChangelog[9] = {
     // it
         L"1.11.3 alpha  ·  21/12/2026\n"
         L"• La cronologia degli aggiornamenti (questa) è dentro SecretBlox: il pulsante \"Novità\" su Windows, Mac, Linux e Android. Si apre da sola dopo ogni aggiornamento.\n"
+        L"• Android: l'app ora è firmata con la chiave di SecretBlox, così le prossime versioni si installano sopra questa. Se avevi la 1.11, 1.11.1 o 1.11.2, disinstallala una volta prima (se hai usato l'ottimizzazione col root, premi prima \"Ripristina originali\").\n"
         L"\n"
         L"1.11.2 alpha  ·  21/12/2026\n"
         L"• Android: con il root SecretBlox ottimizza anche Roblox sul telefono, con gli stessi profili e scelte del PC. Solo FastFlag permesse da Roblox, e \"Ripristina originali\" rimette tutto com'era.\n"
@@ -59,6 +60,7 @@ static const WCHAR* const kChangelog[9] = {
     // en
         L"1.11.3 alpha  ·  21/12/2026\n"
         L"• The update log (this one) is inside SecretBlox: the \"What's new\" button on Windows, Mac, Linux and Android. It opens by itself after every update.\n"
+        L"• Android: the app is now signed with SecretBlox's own key, so the next versions install over this one. If you had 1.11, 1.11.1 or 1.11.2, uninstall it once first (if you used the root optimization, press \"Restore originals\" before).\n"
         L"\n"
         L"1.11.2 alpha  ·  21/12/2026\n"
         L"• Android: with root, SecretBlox also optimizes Roblox on the phone, with the same profiles and choices as on the PC. Only FastFlags allowed by Roblox, and \"Restore originals\" puts everything back.\n"
@@ -114,6 +116,7 @@ static const WCHAR* const kChangelog[9] = {
     // ro
         L"1.11.3 alpha  ·  21/12/2026\n"
         L"• Istoricul actualizărilor (acesta) este în SecretBlox: butonul \"Noutăţi\" pe Windows, Mac, Linux şi Android. Se deschide singur după fiecare actualizare.\n"
+        L"• Android: aplicaţia este acum semnată cu cheia SecretBlox, aşa că versiunile următoare se instalează peste aceasta. Dacă aveai 1.11, 1.11.1 sau 1.11.2, dezinstaleaz-o o dată înainte (dacă ai folosit optimizarea cu root, apasă mai întâi \"Restaurează originalele\").\n"
         L"\n"
         L"1.11.2 alpha  ·  21/12/2026\n"
         L"• Android: cu root, SecretBlox optimizează şi Roblox pe telefon, cu aceleaşi profiluri şi alegeri ca pe PC. Doar FastFlag-uri permise de Roblox, iar \"Restaurează originalele\" pune totul la loc.\n"
@@ -169,6 +172,7 @@ static const WCHAR* const kChangelog[9] = {
     // es
         L"1.11.3 alpha  ·  21/12/2026\n"
         L"• El historial de actualizaciones (este) está dentro de SecretBlox: el botón \"Novedades\" en Windows, Mac, Linux y Android. Se abre solo después de cada actualización.\n"
+        L"• Android: la app ahora está firmada con la clave de SecretBlox, así que las próximas versiones se instalan encima de esta. Si tenías la 1.11, 1.11.1 o 1.11.2, desinstálala una vez antes (si usaste la optimización con root, pulsa antes \"Restaurar originales\").\n"
         L"\n"
         L"1.11.2 alpha  ·  21/12/2026\n"
         L"• Android: con root, SecretBlox también optimiza Roblox en el teléfono, con los mismos perfiles y opciones que en el PC. Solo FastFlags permitidas por Roblox, y \"Restaurar originales\" lo deja todo como estaba.\n"
@@ -224,6 +228,7 @@ static const WCHAR* const kChangelog[9] = {
     // mx
         L"1.11.3 alpha  ·  21/12/2026\n"
         L"• El historial de actualizaciones (este) está dentro de SecretBlox: el botón \"Novedades\" en Windows, Mac, Linux y Android. Se abre solo después de cada actualización.\n"
+        L"• Android: la app ahora está firmada con la clave de SecretBlox, así que las próximas versiones se instalan encima de esta. Si tenías la 1.11, 1.11.1 o 1.11.2, desinstálala una vez antes (si usaste la optimización con root, presiona antes \"Restaurar originales\").\n"
         L"\n"
         L"1.11.2 alpha  ·  21/12/2026\n"
         L"• Android: con root, SecretBlox también optimiza Roblox en el celular, con los mismos perfiles y opciones que en la PC. Solo FastFlags permitidas por Roblox, y \"Restaurar originales\" deja todo como estaba.\n"
@@ -279,6 +284,7 @@ static const WCHAR* const kChangelog[9] = {
     // pt
         L"1.11.3 alpha  ·  21/12/2026\n"
         L"• O histórico de atualizações (este) está dentro do SecretBlox: o botão \"Novidades\" no Windows, Mac, Linux e Android. Abre-se sozinho depois de cada atualização.\n"
+        L"• Android: a app agora é assinada com a chave do SecretBlox, por isso as próximas versões instalam-se por cima desta. Se tinhas a 1.11, 1.11.1 ou 1.11.2, desinstala-a uma vez antes (se usaste a otimização com root, carrega primeiro em \"Repor originais\").\n"
         L"\n"
         L"1.11.2 alpha  ·  21/12/2026\n"
         L"• Android: com root, o SecretBlox também otimiza o Roblox no telemóvel, com os mesmos perfis e escolhas do PC. Só FastFlags permitidas pelo Roblox, e \"Repor originais\" deixa tudo como estava.\n"
@@ -334,6 +340,7 @@ static const WCHAR* const kChangelog[9] = {
     // br
         L"1.11.3 alpha  ·  21/12/2026\n"
         L"• O histórico de atualizações (este) está dentro do SecretBlox: o botão \"Novidades\" no Windows, Mac, Linux e Android. Ele abre sozinho depois de cada atualização.\n"
+        L"• Android: o app agora é assinado com a chave do SecretBlox, então as próximas versões instalam por cima desta. Se você tinha a 1.11, 1.11.1 ou 1.11.2, desinstale uma vez antes (se usou a otimização com root, toque antes em \"Restaurar originais\").\n"
         L"\n"
         L"1.11.2 alpha  ·  21/12/2026\n"
         L"• Android: com root, o SecretBlox também otimiza o Roblox no celular, com os mesmos perfis e opções do PC. Só FastFlags permitidas pelo Roblox, e \"Restaurar originais\" deixa tudo como estava.\n"
@@ -389,6 +396,7 @@ static const WCHAR* const kChangelog[9] = {
     // fr
         L"1.11.3 alpha  ·  21/12/2026\n"
         L"• L'historique des mises à jour (celui-ci) est dans SecretBlox : le bouton « Nouveautés » sur Windows, Mac, Linux et Android. Il s'ouvre tout seul après chaque mise à jour.\n"
+        L"• Android : l'app est maintenant signée avec la clé de SecretBlox, les prochaines versions s'installent donc par-dessus celle-ci. Si tu avais la 1.11, 1.11.1 ou 1.11.2, désinstalle-la une fois avant (si tu as utilisé l'optimisation avec le root, appuie d'abord sur « Restaurer l'original »).\n"
         L"\n"
         L"1.11.2 alpha  ·  21/12/2026\n"
         L"• Android : avec le root, SecretBlox optimise aussi Roblox sur le téléphone, avec les mêmes profils et choix que sur PC. Uniquement des FastFlags autorisées par Roblox, et « Restaurer l'original » remet tout comme avant.\n"
@@ -444,6 +452,7 @@ static const WCHAR* const kChangelog[9] = {
     // ca
         L"1.11.3 alpha  ·  21/12/2026\n"
         L"• L'historique des mises à jour (celui-ci) est dans SecretBlox : le bouton « Nouveautés » sur Windows, Mac, Linux et Android. Il s'ouvre tout seul après chaque mise à jour.\n"
+        L"• Android : l'app est maintenant signée avec la clé de SecretBlox, les prochaines versions s'installent donc par-dessus celle-ci. Si tu avais la 1.11, 1.11.1 ou 1.11.2, désinstalle-la une fois avant (si tu as utilisé l'optimisation avec le root, appuie d'abord sur « Restaurer l'original »).\n"
         L"\n"
         L"1.11.2 alpha  ·  21/12/2026\n"
         L"• Android : avec le root, SecretBlox optimise aussi Roblox sur le téléphone, avec les mêmes profils et choix que sur PC. Uniquement des FastFlags autorisées par Roblox, et « Restaurer l'original » remet tout comme avant.\n"

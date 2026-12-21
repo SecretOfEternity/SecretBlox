@@ -5,6 +5,7 @@ Tutte le versioni, dalla più nuova. In inglese: [CHANGELOG.md](CHANGELOG.md). L
 ## 1.11.3 alpha — 21/12/2026
 
 - La cronologia degli aggiornamenti (questa) è dentro SecretBlox: il pulsante "Novità" su Windows, Mac, Linux e Android. Si apre da sola dopo ogni aggiornamento.
+- Android: l'app ora è firmata con la chiave di SecretBlox, così le prossime versioni si installano sopra questa. Se avevi la 1.11, 1.11.1 o 1.11.2, disinstallala una volta prima (se hai usato l'ottimizzazione col root, premi prima "Ripristina originali").
 
 ## 1.11.2 alpha — 21/12/2026
 
