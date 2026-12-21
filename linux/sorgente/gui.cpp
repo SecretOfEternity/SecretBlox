@@ -19,8 +19,8 @@
 #include <unordered_map>
 #include <vector>
 
-#define VERSION "1.11.1 alpha"
-#define SB_BUILD 23
+#define VERSION "1.11.2 alpha"
+#define SB_BUILD 24
 
 // ---------------------------------------------------------------- language (the same table as the program)
 static int g_lang = 2;   // 1 it, 2 en, 3 ro, 4 es, 5 es-MX, 6 pt, 7 pt-BR, 8 fr, 9 fr-CA

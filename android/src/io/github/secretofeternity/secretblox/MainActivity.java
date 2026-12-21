@@ -3,8 +3,10 @@
 // Joining opens roblox://experiences/start?placeId=...&gameInstanceId=..., Roblox's own link, so the Roblox app starts
 // the game. Names, icons and servers come from Roblox's public web API, without logging in.
 //
-// Android does not let another app change Roblox (no FastFlags without root), and a motion blur would have to record
-// the screen and draw over the game a picture late at 60 FPS: so this version is the launcher only.
+// With root (Magisk, KernelSU...) it also writes Roblox's FastFlags, like on the computers: only flags on Roblox's
+// allowlist, in /data/data/com.roblox.client/files/exe/ClientSettings/ClientAppSettings.json, keeping a copy of every
+// value it changes so "Restore originals" puts them back. Without root Android lets no other app touch Roblox.
+// A motion blur would have to record the screen and draw over the game a picture late at 60 FPS: not on Android.
 
 package io.github.secretofeternity.secretblox;
 
@@ -56,6 +58,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
+import android.app.ActivityManager;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.ArrayList;
@@ -66,8 +70,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class MainActivity extends Activity {
-    static final int BUILD = 23;
-    static final String VERSION = "1.11.1 alpha";
+    static final int BUILD = 24;
+    static final String VERSION = "1.11.2 alpha";
     static final String RELEASE = "https://github.com/SecretOfEternity/SecretBlox/releases/latest/download/";
     static final int PURPLE = 0xFF7F00FF, LILAC = 0xFFF3ECFF, ORANGE = 0xFFB04800, PAGE = 0xFFF6F3FB;
 
@@ -382,6 +386,9 @@ public class MainActivity extends Activity {
         });
         page.addView(srv);
 
+        // ---- Roblox optimization (root)
+        page.addView(buildOptimization());
+
         // ---- Settings and updates
         LinearLayout set = card(T("Generale", "General"));
         LinearLayout lr = row();
@@ -423,16 +430,250 @@ public class MainActivity extends Activity {
         updateBtn.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { open(RELEASE + "SecretBlox-Android.apk"); }
         });
-        TextView note = text(T("Su Android SecretBlox è il launcher: Android non permette ad altre app di cambiare Roblox "
-                               + "(niente FastFlag) né di fare un motion blur senza registrare lo schermo.",
-                               "On Android SecretBlox is the launcher: Android does not let other apps change Roblox "
-                               + "(no FastFlags) or add a motion blur without recording the screen."), 13, false);
+        TextView note = text(T("Su Android non c'è il motion blur: dovrebbe registrare lo schermo e disegnare sopra il gioco "
+                               + "in ritardo. L'ottimizzazione funziona solo con il root.",
+                               "There is no motion blur on Android: it would have to record the screen and draw over the "
+                               + "game late. The optimization works only with root."), 13, false);
         note.setTextColor(0xFF6A5F80);
         note.setPadding(0, dp(12), 0, 0);
         set.addView(note);
         page.addView(set);
         setContentView(scroll);
         updateVersionLine();
+    }
+
+    // ---- Roblox optimization with root
+    static final String RBX_PKG = "com.roblox.client";
+    static final String RBX_DIR = "/data/data/" + RBX_PKG + "/files/exe/ClientSettings";
+    static final String RBX_FILE = RBX_DIR + "/ClientAppSettings.json";
+    // the profiles' flags (max quality, balanced, max performance; null: not set), the same as on Windows
+    static final String[][] PROFILE_FLAGS = {
+        {"DFFlagTextureQualityOverrideEnabled", "True", "True", "True"},
+        {"DFIntTextureQualityOverride", "3", "2", "1"},
+        {"FIntDebugForceMSAASamples", null, "1", "1"},
+        {"DFIntCSGLevelOfDetailSwitchingDistance", null, "2000", "100"},
+        {"DFIntCSGLevelOfDetailSwitchingDistanceL12", null, "1000", "75"},
+        {"DFIntCSGLevelOfDetailSwitchingDistanceL23", null, "1500", "100"},
+        {"DFIntCSGLevelOfDetailSwitchingDistanceL34", null, "2500", "150"},
+        {"FIntGrassMovementReducedMotionFactor", null, "50", "0"},
+        {"FIntFRMMinGrassDistance", null, null, "0"},
+        {"FIntFRMMaxGrassDistance", null, null, "0"},
+        {"DFFlagDebugPauseVoxelizer", null, null, "True"},
+    };
+    static final String[] EXTRA_KEYS = {"DFIntDebugFRMQualityLevelOverride", "FFlagDebugSkyGray"};
+
+    Spinner profileSpinner;
+    final Spinner[] optSpinners = new Spinner[5];
+    CheckBox voxelBox, skyBox;
+    TextView optStatus;
+
+    int recommendedProfile() {   // by the phone's memory: 8 GB or more max quality, 4 GB balanced, less max performance
+        ActivityManager.MemoryInfo m = new ActivityManager.MemoryInfo();
+        ((ActivityManager) getSystemService(Context.ACTIVITY_SERVICE)).getMemoryInfo(m);
+        double gb = m.totalMem / 1073741824.0;
+        return gb >= 7.5 ? 1 : gb >= 3.5 ? 2 : 3;
+    }
+
+    static String profileName(int p) {
+        switch (p) {
+            case 1: return T("Qualità massima", "Max quality");
+            case 2: return T("Bilanciato", "Balanced");
+            case 3: return T("Prestazioni massime", "Max performance");
+            case 4: return T("Non modificare Roblox", "Leave Roblox alone");
+            default: return T("Automatico", "Automatic");
+        }
+    }
+
+    LinearLayout buildOptimization() {
+        LinearLayout c = card(T("Ottimizzazione di Roblox  (root)", "Roblox optimization  (root)"));
+        TextView intro = text(T("Serve il root (Magisk o KernelSU): Android lo chiede quando premi Applica. Solo FastFlag "
+                                + "permesse da Roblox, e SecretBlox tiene una copia di ogni valore che cambia.",
+                                "It needs root (Magisk or KernelSU): Android asks for it when you tap Apply. Only FastFlags "
+                                + "allowed by Roblox, and SecretBlox keeps a copy of every value it changes."), 13, false);
+        intro.setPadding(0, dp(6), 0, 0);
+        c.addView(intro);
+        LinearLayout pr = row();
+        pr.addView(text(T("Profilo", "Profile") + "  ", 15, true));
+        String[] profiles = new String[5];
+        profiles[0] = String.format(Locale.ROOT, T("Automatico (%s)", "Automatic (%s)"), profileName(recommendedProfile()));
+        for (int i = 1; i < 5; i++) profiles[i] = profileName(i);
+        profileSpinner = spinner(profiles, Math.max(0, Math.min(4, prefs.getInt("profile", 0))));
+        pr.addView(profileSpinner, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        c.addView(pr);
+        String[][] rows = {
+            {T("Dettaglio grafico", "Graphics detail"), T("Automatico", "Automatic"), T("Basso (+FPS)", "Low (+FPS)"),
+             T("Medio", "Medium"), T("Alto", "High"), T("Massimo", "Highest")},
+            {T("Texture", "Textures"), T("Automatiche", "Automatic"), T("Basse", "Low"), T("Medie", "Medium"),
+             T("Alte", "High"), T("Massime", "Highest")},
+            {T("Erba", "Grass"), T("Automatica", "Automatic"), T("Come nel gioco", "As in the game"), T("Ferma", "Still"),
+             T("Niente erba (+FPS)", "No grass (+FPS)")},
+            {T("Anti-aliasing", "Anti-aliasing"), T("Automatico", "Automatic"), T("Spento (+FPS)", "Off (+FPS)"), "2x", "4x"},
+            {T("Distanza dettagli", "Detail distance"), T("Automatica", "Automatic"), T("Vicina (+FPS)", "Near (+FPS)"),
+             T("Media", "Medium"), T("Lontana (+dettagli)", "Far (+detail)")},
+        };
+        String[] keys = {"detail", "textures", "grass", "msaa", "lod"};
+        for (int i = 0; i < rows.length; i++) {
+            LinearLayout r = row();
+            r.addView(text(rows[i][0], 14, false), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            String[] items = new String[rows[i].length - 1];
+            System.arraycopy(rows[i], 1, items, 0, items.length);
+            optSpinners[i] = spinner(items, Math.max(0, Math.min(items.length - 1, prefs.getInt(keys[i], 0))));
+            r.addView(optSpinners[i], new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f));
+            c.addView(r);
+        }
+        voxelBox = new CheckBox(this);
+        voxelBox.setText(T("Luce più semplice (+FPS)", "Simpler lighting (+FPS)"));
+        voxelBox.setTypeface(comic);
+        voxelBox.setChecked(prefs.getBoolean("voxel", false));
+        skyBox = new CheckBox(this);
+        skyBox.setText(T("Cielo grigio semplice (+FPS)", "Plain grey sky (+FPS)"));
+        skyBox.setTypeface(comic);
+        skyBox.setChecked(prefs.getBoolean("sky", false));
+        c.addView(voxelBox);
+        c.addView(skyBox);
+        LinearLayout br = row();
+        Button apply = button(T("Applica", "Apply"), true);
+        Button restore = button(T("Ripristina originali", "Restore originals"), false);
+        br.addView(apply);
+        gap(br, 8);
+        br.addView(restore);
+        c.addView(br);
+        optStatus = text("", 13, false);
+        optStatus.setPadding(0, dp(8), 0, 0);
+        c.addView(optStatus);
+        apply.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                SharedPreferences.Editor e = prefs.edit().putInt("profile", profileSpinner.getSelectedItemPosition());
+                String[] k = {"detail", "textures", "grass", "msaa", "lod"};
+                for (int i = 0; i < k.length; i++) e.putInt(k[i], optSpinners[i].getSelectedItemPosition());
+                e.putBoolean("voxel", voxelBox.isChecked()).putBoolean("sky", skyBox.isChecked()).apply();
+                writeFlags(false);
+            }
+        });
+        restore.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { writeFlags(true); }
+        });
+        return c;
+    }
+
+    // what SecretBlox wants in Roblox's flags: the profile's, then the choices (as on Windows)
+    JSONObject wantedFlags() throws Exception {
+        JSONObject w = new JSONObject();
+        int prof = prefs.getInt("profile", 0);
+        if (prof == 0) prof = recommendedProfile();
+        if (prof >= 1 && prof <= 3)
+            for (String[] f : PROFILE_FLAGS)
+                if (f[prof] != null) w.put(f[0], f[prof]);
+        int detail = prefs.getInt("detail", 0), tex = prefs.getInt("textures", 0), grass = prefs.getInt("grass", 0);
+        int msaa = prefs.getInt("msaa", 0), lod = prefs.getInt("lod", 0);
+        String[] detailV = {null, "3", "8", "14", "21"};
+        if (detail > 0) w.put("DFIntDebugFRMQualityLevelOverride", detailV[detail]);
+        if (tex > 0) {
+            w.put("DFFlagTextureQualityOverrideEnabled", "True");
+            w.put("DFIntTextureQualityOverride", String.valueOf(tex - 1));
+        }
+        String[] msaaV = {null, "1", "2", "4"};
+        if (msaa > 0) w.put("FIntDebugForceMSAASamples", msaaV[msaa]);
+        if (grass > 0) {   // 1: the game's own grass (the profile's grass flags are dropped)
+            w.remove("FIntGrassMovementReducedMotionFactor");
+            w.remove("FIntFRMMinGrassDistance");
+            w.remove("FIntFRMMaxGrassDistance");
+            if (grass >= 2) w.put("FIntGrassMovementReducedMotionFactor", "0");
+            if (grass == 3) {
+                w.put("FIntFRMMinGrassDistance", "0");
+                w.put("FIntFRMMaxGrassDistance", "0");
+            }
+        }
+        if (lod > 0) {
+            String[][] lodV = {{}, {"100", "75", "100", "150"}, {"500", "250", "500", "750"}, {"1000", "1000", "1000", "1000"}};
+            w.put("DFIntCSGLevelOfDetailSwitchingDistance", lodV[lod][0]);
+            w.put("DFIntCSGLevelOfDetailSwitchingDistanceL12", lodV[lod][1]);
+            w.put("DFIntCSGLevelOfDetailSwitchingDistanceL23", lodV[lod][2]);
+            w.put("DFIntCSGLevelOfDetailSwitchingDistanceL34", lodV[lod][3]);
+        }
+        if (prefs.getBoolean("voxel", false)) w.put("DFFlagDebugPauseVoxelizer", "True");
+        if (prefs.getBoolean("sky", false)) w.put("FFlagDebugSkyGray", "True");
+        return w;
+    }
+
+    static String shellQuote(String s) { return "'" + s.replace("'", "'\\''") + "'"; }
+
+    // runs a shell script as root (the phone asks the first time); null when there is no root or it was refused
+    static String su(String script) {
+        try {
+            Process p = Runtime.getRuntime().exec("su");
+            OutputStream o = p.getOutputStream();
+            o.write((script + "\nexit\n").getBytes("UTF-8"));
+            o.flush();
+            o.close();
+            InputStream in = p.getInputStream();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] b = new byte[8192];
+            int n;
+            while ((n = in.read(b)) > 0 && out.size() < (4 << 20)) out.write(b, 0, n);
+            return p.waitFor() == 0 ? out.toString("UTF-8") : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    // restore: false writes SecretBlox's flags, true puts back the values it had changed. Every other flag stays.
+    void writeFlags(final boolean restore) {
+        optStatus.setText(T("Chiedo il root...", "Asking for root..."));
+        new Thread(new Runnable() {
+            public void run() {
+                String msg;
+                try {
+                    String check = su("id; [ -d /data/data/" + RBX_PKG + " ] && echo ROBLOX_OK");
+                    if (check == null || !check.contains("uid=0")) {
+                        msg = T("Niente root: il telefono non ce l'ha o hai rifiutato. Senza root Android non lascia cambiare Roblox.",
+                                "No root: the phone does not have it, or it was refused. Without root Android does not let anyone change Roblox.");
+                    } else if (!check.contains("ROBLOX_OK")) {
+                        msg = T("Roblox non è installato su questo telefono.", "Roblox is not installed on this phone.");
+                    } else {
+                        String cur = su("cat " + shellQuote(RBX_FILE) + " 2>/dev/null");
+                        JSONObject flags = new JSONObject(cur == null || cur.trim().isEmpty() ? "{}" : cur.trim());
+                        JSONObject backup = new JSONObject(prefs.getString("flagBackup", "{}"));
+                        ArrayList<String> ours = new ArrayList<String>();
+                        for (String[] f : PROFILE_FLAGS) ours.add(f[0]);
+                        Collections.addAll(ours, EXTRA_KEYS);
+                        JSONObject want = restore ? new JSONObject() : wantedFlags();
+                        for (String k : ours) {
+                            if (!backup.has(k)) backup.put(k, flags.has(k) ? flags.get(k) : JSONObject.NULL);   // the original
+                            if (want.has(k)) flags.put(k, want.get(k));
+                            else if (backup.isNull(k)) flags.remove(k);
+                            else flags.put(k, backup.get(k));
+                        }
+                        File tmp = new File(getFilesDir(), "ClientAppSettings.json");
+                        FileOutputStream fo = new FileOutputStream(tmp);
+                        fo.write(flags.toString(2).getBytes("UTF-8"));
+                        fo.close();
+                        String dir = shellQuote(RBX_DIR), file = shellQuote(RBX_FILE);
+                        String done = su("U=$(stat -c %u /data/data/" + RBX_PKG + ")\n"
+                                         + "mkdir -p " + dir + " && cat " + shellQuote(tmp.getPath()) + " > " + file
+                                         + " && chown $U:$U " + dir + " " + file + " && chmod 771 " + dir + " && chmod 660 " + file
+                                         + " && (restorecon -R /data/data/" + RBX_PKG + "/files 2>/dev/null; true) && echo WRITTEN");
+                        tmp.delete();
+                        if (done == null || !done.contains("WRITTEN")) {
+                            msg = T("Non sono riuscito a scrivere le FastFlag di Roblox.", "Could not write Roblox's FastFlags.");
+                        } else {
+                            if (restore) prefs.edit().remove("flagBackup").apply();
+                            else prefs.edit().putString("flagBackup", backup.toString()).apply();
+                            msg = restore ? T("FastFlag originali ripristinate. Valgono dal prossimo avvio di Roblox (chiudilo dalle app recenti).",
+                                              "Original FastFlags restored. They take effect the next time Roblox starts (close it from the recent apps).")
+                                          : T("Fatto. Vale dal prossimo avvio di Roblox (chiudilo dalle app recenti).",
+                                              "Done. It takes effect the next time Roblox starts (close it from the recent apps).");
+                        }
+                    }
+                } catch (Exception e) {
+                    msg = T("Non sono riuscito a scrivere le FastFlag di Roblox.", "Could not write Roblox's FastFlags.");
+                }
+                final String m = msg;
+                ui.post(new Runnable() {
+                    public void run() { optStatus.setText(m); }
+                });
+            }
+        }).start();
     }
 
     // ---- games: stored in the app, newest first

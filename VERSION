@@ -1,8 +1,8 @@
-build=23
-version=1.11.1 alpha
-notes_it=Novità: la finestra completa anche su Mac e Linux, l'app per Android (giochi e server), motion blur in beta e spento all'inizio, scia più corta sotto i 120 FPS, aggiornamenti in diretta.
-notes_en=New: the full window on Mac and Linux too, an Android app (games and servers), motion blur in beta and off at first, shorter trail under 120 FPS, live updates.
-notes_ro=Nou: fereastra completă și pe Mac și Linux, aplicația Android (jocuri și servere), motion blur în beta și oprit la început, dâră mai scurtă sub 120 FPS, actualizări pe loc.
-notes_es=Novedades: la ventana completa también en Mac y Linux, la app para Android (juegos y servidores), motion blur en beta y apagado al principio, estela más corta por debajo de 120 FPS, actualizaciones al momento.
-notes_pt=Novidades: a janela completa também no Mac e no Linux, a app para Android (jogos e servidores), motion blur em beta e desligado de início, rasto mais curto abaixo dos 120 FPS, atualizações na hora.
-notes_fr=Nouveautés : la fenêtre complète aussi sur Mac et Linux, l'app Android (jeux et serveurs), motion blur en bêta et désactivé au départ, traînée plus courte sous 120 FPS, mises à jour en direct.
+build=24
+version=1.11.2 alpha
+notes_it=Novità: la finestra completa anche su Mac e Linux, l'app per Android (giochi e server), motion blur in beta e spento all'inizio, scia più corta sotto i 120 FPS, aggiornamenti in diretta. Su Android, col root, anche l'ottimizzazione di Roblox.
+notes_en=New: the full window on Mac and Linux too, an Android app (games and servers), motion blur in beta and off at first, shorter trail under 120 FPS, live updates. On Android, with root, the Roblox optimization too.
+notes_ro=Nou: fereastra completă și pe Mac și Linux, aplicația Android (jocuri și servere), motion blur în beta și oprit la început, dâră mai scurtă sub 120 FPS, actualizări pe loc. Pe Android, cu root, și optimizarea Roblox.
+notes_es=Novedades: la ventana completa también en Mac y Linux, la app para Android (juegos y servidores), motion blur en beta y apagado al principio, estela más corta por debajo de 120 FPS, actualizaciones al momento. En Android, con root, también la optimización de Roblox.
+notes_pt=Novidades: a janela completa também no Mac e no Linux, a app para Android (jogos e servidores), motion blur em beta e desligado de início, rasto mais curto abaixo dos 120 FPS, atualizações na hora. No Android, com root, também a otimização do Roblox.
+notes_fr=Nouveautés : la fenêtre complète aussi sur Mac et Linux, l'app Android (jeux et serveurs), motion blur en bêta et désactivé au départ, traînée plus courte sous 120 FPS, mises à jour en direct. Sur Android, avec le root, l'optimisation de Roblox aussi.

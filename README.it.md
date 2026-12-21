@@ -4,7 +4,7 @@
 
 <h1 align="center">SecretBlox <sup>alpha</sup></h1>
 
-<p align="center"><b>Alpha (1.11.1):</b> funziona, ma è ancora in prova. <b>Il motion blur è in beta</b> ed è spento finché non lo accendi tu: con pochi FPS può dare problemi visivi, quindi si consigliano <b>almeno 120 FPS</b>. Su Windows e Mac viene disegnato con un fotogramma di ritardo: sotto i 110 FPS circa la scia si accorcia da sola, e sotto i 50 sparisce.</p>
+<p align="center"><b>Alpha (1.11.2):</b> funziona, ma è ancora in prova. <b>Il motion blur è in beta</b> ed è spento finché non lo accendi tu: con pochi FPS può dare problemi visivi, quindi si consigliano <b>almeno 120 FPS</b>. Su Windows e Mac viene disegnato con un fotogramma di ritardo: sotto i 110 FPS circa la scia si accorcia da sola, e sotto i 50 sparisce.</p>
 
 <p align="center">
   Launcher, scelta dei server, motion blur (beta) e ottimizzazione automatica per Roblox: Windows, Mac, Linux e Android.<br>
@@ -33,7 +33,7 @@
 |---|---|---|---|---|
 | Launcher e server | ✅ | ✅ | ✅ | ✅ |
 | Motion blur (beta) | ✅ | ✅ | ✅ (dentro Sober, qualsiasi desktop) | — |
-| Ottimizzazione | ✅ | — | ✅ | — |
+| Ottimizzazione | ✅ | — | ✅ | ✅ (con root) |
 | Finestra delle impostazioni | ✅ | ✅ | ✅ (Qt 6) | ✅ (l'app) |
 | Compatibile con | Roblox (anche dal Microsoft Store), Froststrap, Bloxstrap, Fishstrap, Voidstrap | Roblox, AppleBlox | Sober | l'app di Roblox |
 
@@ -68,7 +68,7 @@ Nel menu delle applicazioni trovi **SecretBlox**: apre la finestra (ultimi gioch
 2. Aggiungi i tuoi giochi: incolla il link di Roblox del gioco (o il suo numero), oppure nell'app di Roblox usa **Condividi** e scegli SecretBlox.
 3. Tocca un gioco e poi **Gioca**, oppure tocca un server nella lista per entrare proprio in quello.
 
-Su Android SecretBlox è solo il launcher: Android non permette ad altre app di cambiare Roblox (niente FastFlag senza root), e un motion blur dovrebbe registrare lo schermo e disegnare sopra il gioco con un fotogramma di ritardo a 60 FPS.
+Con il root (Magisk o KernelSU) SecretBlox ottimizza anche Roblox sul telefono, con gli stessi profili e scelte dei computer: solo FastFlag permesse da Roblox, e "Ripristina originali" rimette ogni valore che ha cambiato. Senza root Android non lascia cambiare Roblox a nessuna app. Su Android non c'è il motion blur: dovrebbe registrare lo schermo e disegnare sopra il gioco con un fotogramma di ritardo a 60 FPS.
 
 ---
 

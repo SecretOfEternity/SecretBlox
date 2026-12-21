@@ -1394,14 +1394,6 @@ pt: Transferir a versão nova
 br: Baixar a versão nova
 fr: Télécharger la nouvelle version
 
-en: On Android SecretBlox is the launcher: Android does not let other apps change Roblox (no FastFlags) or add a motion blur without recording the screen.
-ro: Pe Android, SecretBlox este lansatorul: Android nu permite altor aplicații să modifice Roblox (fără FastFlag-uri) sau să adauge motion blur fără să înregistreze ecranul.
-es: En Android, SecretBlox es el lanzador: Android no deja que otras apps cambien Roblox (sin FastFlags) ni que añadan motion blur sin grabar la pantalla.
-mx: En Android, SecretBlox es el lanzador: Android no deja que otras apps cambien Roblox (sin FastFlags) ni que agreguen motion blur sin grabar la pantalla.
-pt: No Android, o SecretBlox é o lançador: o Android não deixa outras apps mudar o Roblox (sem FastFlags) nem pôr motion blur sem gravar o ecrã.
-br: No Android, o SecretBlox é o lançador: o Android não deixa outros apps mudarem o Roblox (sem FastFlags) nem colocarem motion blur sem gravar a tela.
-fr: Sur Android, SecretBlox est le lanceur : Android ne laisse pas les autres apps modifier Roblox (pas de FastFlags) ni ajouter un motion blur sans enregistrer l'écran.
-
 en: Remove %s from the list?
 ro: Scoți %s din listă?
 es: ¿Quitar %s de la lista?
@@ -1445,3 +1437,67 @@ ro: jucători
 es: jugadores
 pt: jogadores
 fr: joueurs
+
+en: There is no motion blur on Android: it would have to record the screen and draw over the game late. The optimization works only with root.
+ro: Pe Android nu există motion blur: ar trebui să înregistreze ecranul și să deseneze peste joc cu întârziere. Optimizarea merge doar cu root.
+es: En Android no hay motion blur: tendría que grabar la pantalla y dibujar sobre el juego con retraso. La optimización solo funciona con root.
+pt: No Android não há motion blur: teria de gravar o ecrã e desenhar por cima do jogo com atraso. A otimização só funciona com root.
+br: No Android não tem motion blur: teria que gravar a tela e desenhar por cima do jogo com atraso. A otimização só funciona com root.
+fr: Pas de motion blur sur Android : il faudrait enregistrer l'écran et dessiner par-dessus le jeu en retard. L'optimisation ne marche qu'avec le root.
+
+en: Roblox optimization  (root)
+ro: Optimizare Roblox  (root)
+es: Optimización de Roblox  (root)
+pt: Otimização do Roblox  (root)
+fr: Optimisation de Roblox  (root)
+
+en: It needs root (Magisk or KernelSU): Android asks for it when you tap Apply. Only FastFlags allowed by Roblox, and SecretBlox keeps a copy of every value it changes.
+ro: Necesită root (Magisk sau KernelSU): Android îl cere când apeși Aplică. Doar FastFlag-uri permise de Roblox, iar SecretBlox păstrează o copie a fiecărei valori pe care o schimbă.
+es: Necesita root (Magisk o KernelSU): Android lo pide cuando tocas Aplicar. Solo FastFlags permitidas por Roblox, y SecretBlox guarda una copia de cada valor que cambia.
+pt: Precisa de root (Magisk ou KernelSU): o Android pede-o quando tocas em Aplicar. Só FastFlags permitidas pelo Roblox, e o SecretBlox guarda uma cópia de cada valor que muda.
+br: Precisa de root (Magisk ou KernelSU): o Android pede quando você toca em Aplicar. Só FastFlags permitidas pelo Roblox, e o SecretBlox guarda uma cópia de cada valor que muda.
+fr: Il faut le root (Magisk ou KernelSU) : Android le demande quand tu touches Appliquer. Uniquement des FastFlags autorisées par Roblox, et SecretBlox garde une copie de chaque valeur qu'il change.
+
+en: Asking for root...
+ro: Cer root...
+es: Pidiendo root...
+pt: A pedir root...
+br: Pedindo root...
+fr: Demande du root...
+
+en: No root: the phone does not have it, or it was refused. Without root Android does not let anyone change Roblox.
+ro: Fără root: telefonul nu îl are sau a fost refuzat. Fără root, Android nu lasă pe nimeni să modifice Roblox.
+es: Sin root: el teléfono no lo tiene o se ha rechazado. Sin root, Android no deja que nadie cambie Roblox.
+mx: Sin root: el celular no lo tiene o se rechazó. Sin root, Android no deja que nadie cambie Roblox.
+pt: Sem root: o telemóvel não tem ou foi recusado. Sem root, o Android não deixa ninguém mudar o Roblox.
+br: Sem root: o celular não tem ou foi recusado. Sem root, o Android não deixa ninguém mudar o Roblox.
+fr: Pas de root : le téléphone ne l'a pas, ou il a été refusé. Sans root, Android ne laisse personne modifier Roblox.
+
+en: Roblox is not installed on this phone.
+ro: Roblox nu este instalat pe acest telefon.
+es: Roblox no está instalado en este teléfono.
+mx: Roblox no está instalado en este celular.
+pt: O Roblox não está instalado neste telemóvel.
+br: O Roblox não está instalado neste celular.
+fr: Roblox n'est pas installé sur ce téléphone.
+
+en: Could not write Roblox's FastFlags.
+ro: Nu am putut scrie FastFlag-urile Roblox.
+es: No he podido escribir las FastFlags de Roblox.
+mx: No pude escribir las FastFlags de Roblox.
+pt: Não consegui escrever as FastFlags do Roblox.
+fr: Impossible d'écrire les FastFlags de Roblox.
+
+en: Original FastFlags restored. They take effect the next time Roblox starts (close it from the recent apps).
+ro: FastFlag-urile originale au fost restaurate. Se aplică la următoarea pornire a Roblox (închide-l din aplicațiile recente).
+es: FastFlags originales restauradas. Valen desde el próximo inicio de Roblox (ciérralo desde las apps recientes).
+pt: FastFlags originais repostas. Valem a partir do próximo arranque do Roblox (fecha-o nas apps recentes).
+br: FastFlags originais restauradas. Valem a partir da próxima vez que o Roblox abrir (feche-o nos apps recentes).
+fr: FastFlags d'origine restaurées. Elles s'appliquent au prochain lancement de Roblox (ferme-le depuis les apps récentes).
+
+en: Done. It takes effect the next time Roblox starts (close it from the recent apps).
+ro: Gata. Se aplică la următoarea pornire a Roblox (închide-l din aplicațiile recente).
+es: Hecho. Vale desde el próximo inicio de Roblox (ciérralo desde las apps recientes).
+pt: Feito. Vale a partir do próximo arranque do Roblox (fecha-o nas apps recentes).
+br: Pronto. Vale a partir da próxima vez que o Roblox abrir (feche-o nos apps recentes).
+fr: C'est fait. Appliqué au prochain lancement de Roblox (ferme-le depuis les apps récentes).
