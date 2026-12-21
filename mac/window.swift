@@ -109,6 +109,8 @@ func saveRecent(_ games: [RecentGame], _ mark: Int64) {
     try? t.write(to: recentURL, atomically: true, encoding: .utf8)
 }
 
+var logRead: [String: Int] = [:]   // how far each log was read
+
 /// New joins in Roblox's logs since the last look; true when something changed
 func scanLogs(_ games: inout [RecentGame], _ mark: inout Int64) -> Bool {
     let keys: [URLResourceKey] = [.contentModificationDateKey]
@@ -120,7 +122,12 @@ func scanLogs(_ games: inout [RecentGame], _ mark: inout Int64) -> Bool {
         let t = Int64(((try? f.resourceValues(forKeys: Set(keys)))?.contentModificationDate ?? .distantPast)
             .timeIntervalSince1970 * 1000)
         guard t > mark, let data = try? Data(contentsOf: f, options: .mappedIfSafe) else { continue }
-        parseJoins(String(decoding: data.prefix(64 << 20), as: UTF8.self), &games)
+        // a log that grows (Roblox is running) is read again only from a little before where the last read stopped
+        let done = logRead[f.path] ?? 0
+        let from = done > data.count ? 0 : max(0, done - (64 << 10))
+        let part = data.subdata(in: from..<min(data.count, from + (64 << 20)))
+        logRead[f.path] = from + part.count
+        parseJoins(String(decoding: part, as: UTF8.self), &games)
         newest = max(newest, t)
         changed = true
     }

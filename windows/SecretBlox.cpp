@@ -961,8 +961,8 @@ struct Gpu {
 static Gpu g;
 // The version: the build number decides which is newer (the update check compares it with the one published on
 // GitHub next to the downloads); the name is what people see. Both must match the VERSION file (CI checks it).
-#define SB_BUILD 22
-#define SB_VERSION L"1.11 alpha"
+#define SB_BUILD 23
+#define SB_VERSION L"1.11.1 alpha"
 
 static HWND g_overlay;
 static LARGE_INTEGER g_freq;
@@ -2424,17 +2424,27 @@ static RecentGame* FindGame(std::vector<RecentGame>& v, long long universe) {
 static void ParseJoins(const std::string& t, std::vector<RecentGame>& games);
 
 // The joins in one log (read while Roblox may still be writing it).
+// How far each log was read (scan thread only): while Roblox runs, its log grows, and only the new part is read again,
+// with a little before it so that a join split by the last read is still seen whole.
+static std::unordered_map<std::wstring, LONGLONG> g_logRead;
+
 static void ReadJoins(const std::wstring& path, std::vector<RecentGame>& games) {
     HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
                            OPEN_EXISTING, 0, nullptr);
     if (f == INVALID_HANDLE_VALUE) return;
     LARGE_INTEGER size = {};
     GetFileSizeEx(f, &size);
-    DWORD n = (DWORD)std::min<LONGLONG>(size.QuadPart, 64LL << 20), got = 0;
+    LONGLONG& done = g_logRead[path];
+    LONGLONG from = done > size.QuadPart ? 0 : std::max<LONGLONG>(0, done - (64 << 10));
+    LARGE_INTEGER at;
+    at.QuadPart = from;
+    SetFilePointerEx(f, at, nullptr, FILE_BEGIN);
+    DWORD n = (DWORD)std::min<LONGLONG>(size.QuadPart - from, 64LL << 20), got = 0;
     std::string t(n, 0);
     if (n && !ReadFile(f, &t[0], n, &got, nullptr)) got = 0;
     CloseHandle(f);
     t.resize(got);
+    done = from + got;
     ParseJoins(t, games);
 }
 
@@ -2603,9 +2613,14 @@ static DWORD WINAPI RecentThread(LPVOID forceArg) {
         }
     }
     SaveRecent(games, newest);
-    Log("launcher: %d recent games%s", (int)games.size(),
-        namesStatus < 0 ? "" : (std::string(", names: HTTP ") + std::to_string(namesStatus) + ", new icons: " +
-                                std::to_string(iconsGot)).c_str());
+    static std::string lastSig;   // written in the log only when something changed (it is checked every minute)
+    std::string sig = std::to_string(games.size()) + (games.empty() ? "" : "/" + std::to_string(games[0].universe) + "/" +
+                                                                         std::to_string(games[0].lastTime));
+    if (sig != lastSig || namesStatus >= 0)
+        Log("launcher: %d recent games%s", (int)games.size(),
+            namesStatus < 0 ? "" : (std::string(", names: HTTP ") + std::to_string(namesStatus) + ", new icons: " +
+                                    std::to_string(iconsGot)).c_str());
+    lastSig = sig;
     PostMessageW(g_overlay, WM_RECENT, 0, (LPARAM)new std::vector<RecentGame>(games));
     InterlockedExchange(&g_recentBusy, 0);
     return 0;

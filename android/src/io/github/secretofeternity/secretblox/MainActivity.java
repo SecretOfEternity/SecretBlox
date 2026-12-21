@@ -66,8 +66,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class MainActivity extends Activity {
-    static final int BUILD = 22;
-    static final String VERSION = "1.11 alpha";
+    static final int BUILD = 23;
+    static final String VERSION = "1.11.1 alpha";
     static final String RELEASE = "https://github.com/SecretOfEternity/SecretBlox/releases/latest/download/";
     static final int PURPLE = 0xFF7F00FF, LILAC = 0xFFF3ECFF, ORANGE = 0xFFB04800, PAGE = 0xFFF6F3FB;
 

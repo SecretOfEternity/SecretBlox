@@ -4,7 +4,7 @@
 
 <h1 align="center">SecretBlox <sup>alpha</sup></h1>
 
-<p align="center"><b>Alpha (1.11):</b> funziona, ma è ancora in prova. <b>Il motion blur è in beta</b> ed è spento finché non lo accendi tu: con pochi FPS può dare problemi visivi, quindi si consigliano <b>almeno 120 FPS</b>. Su Windows e Mac viene disegnato con un fotogramma di ritardo: sotto i 110 FPS circa la scia si accorcia da sola, e sotto i 50 sparisce.</p>
+<p align="center"><b>Alpha (1.11.1):</b> funziona, ma è ancora in prova. <b>Il motion blur è in beta</b> ed è spento finché non lo accendi tu: con pochi FPS può dare problemi visivi, quindi si consigliano <b>almeno 120 FPS</b>. Su Windows e Mac viene disegnato con un fotogramma di ritardo: sotto i 110 FPS circa la scia si accorcia da sola, e sotto i 50 sparisce.</p>
 
 <p align="center">
   Launcher, scelta dei server, motion blur (beta) e ottimizzazione automatica per Roblox: Windows, Mac, Linux e Android.<br>

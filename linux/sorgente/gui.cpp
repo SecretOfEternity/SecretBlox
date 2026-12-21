@@ -19,8 +19,8 @@
 #include <unordered_map>
 #include <vector>
 
-#define VERSION "1.11 alpha"
-#define SB_BUILD 22
+#define VERSION "1.11.1 alpha"
+#define SB_BUILD 23
 
 // ---------------------------------------------------------------- language (the same table as the program)
 static int g_lang = 2;   // 1 it, 2 en, 3 ro, 4 es, 5 es-MX, 6 pt, 7 pt-BR, 8 fr, 9 fr-CA
@@ -227,7 +227,14 @@ static bool ScanLogs(std::vector<RecentGame>& games, qint64& mark) {
         if (t <= mark) continue;
         QFile f(fi.filePath());
         if (!f.open(QIODevice::ReadOnly)) continue;
-        ParseJoins(f.read(64 << 20), games);
+        // a log that grows (Sober is running) is read again only from a little before where the last read stopped
+        static QHash<QString, qint64> done;
+        qint64& d = done[fi.filePath()];
+        qint64 from = d > f.size() ? 0 : std::max<qint64>(0, d - (64 << 10));
+        f.seek(from);
+        QByteArray part = f.read(64 << 20);
+        d = from + part.size();
+        ParseJoins(part, games);
         newest = std::max(newest, t);
         changed = true;
     }

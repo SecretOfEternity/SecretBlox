@@ -4,7 +4,7 @@
 
 <h1 align="center">SecretBlox <sup>alpha</sup></h1>
 
-<p align="center"><b>Alpha (1.11):</b> it works, but it is still being tested. <b>The motion blur is a beta</b> and is off until you turn it on: with a low frame rate it can glitch the picture, so <b>at least 120 FPS</b> is recommended. On Windows and Mac it is drawn one picture late: below about 110 FPS the trail gets shorter by itself, and under 50 FPS it fades out.</p>
+<p align="center"><b>Alpha (1.11.1):</b> it works, but it is still being tested. <b>The motion blur is a beta</b> and is off until you turn it on: with a low frame rate it can glitch the picture, so <b>at least 120 FPS</b> is recommended. On Windows and Mac it is drawn one picture late: below about 110 FPS the trail gets shorter by itself, and under 50 FPS it fades out.</p>
 
 <p align="center">
   Launcher, server picker, motion blur (beta) and automatic optimization for Roblox: Windows, Mac, Linux and Android.<br>
