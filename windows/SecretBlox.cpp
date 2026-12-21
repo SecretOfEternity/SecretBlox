@@ -74,7 +74,9 @@ static int g_language = 0;
 static int g_lang = 2;               // the language in use, 1-9
 static bool g_it = false;            // Italian texts
 static int g_serverSort = 0;         // launcher: servers by 0 lowest ping, 1 most players, 2 fewest players
-static int g_theme = 0;              // the settings window's look: 0 galaxy (a still picture behind it), 1 classic
+static int g_theme = 0;              // the settings window's look: 0 galaxy (a still picture behind it), 1 classic,
+                                     // 2 classic dark
+static bool Painted() { return g_theme != 1; }   // galaxy and dark: the window paints its own background (one picture)
 // Every text is written in Italian and English in the code; the other languages look the English text up in
 // lang.inc (written by i18n/make.py from i18n/strings.txt). A text not found there stays in English.
 static const WCHAR* Tr(const WCHAR* it, const WCHAR* en);
@@ -201,7 +203,7 @@ static void LoadSettings() {
     g_updCheck = IniInt(L"update_check", 1) != 0;
     g_updForce = GetPrivateProfileIntW(L"blur", L"update_force", 0, g_iniPath) != 0;
     g_serverSort = Clamp(GetPrivateProfileIntW(L"blur", L"server_sort", 0, g_iniPath), 0, 2);
-    g_theme = Clamp(GetPrivateProfileIntW(L"blur", L"theme", 0, g_iniPath), 0, 1);
+    g_theme = Clamp(GetPrivateProfileIntW(L"blur", L"theme", 0, g_iniPath), 0, 2);
     g_adv.renderer = Clamp(IniInt(L"adv_renderer", 0), 0, 3);
     g_adv.detail = Clamp(IniInt(L"adv_detail", 0), 0, 4);
     g_adv.textures = Clamp(IniInt(L"adv_textures", 0), 0, 4);
@@ -2712,6 +2714,7 @@ static std::vector<Panel> g_panels;
 static HBITMAP g_bgBmp;    // the window's background picture (galaxy, banner, panels)
 static HBRUSH g_bgBrush;   // the same picture as a brush, for the controls' backgrounds
 static const COLORREF kGalaxyText = RGB(239, 232, 255), kGalaxyDim = RGB(150, 130, 185);
+static const COLORREF kDarkBack = RGB(30, 27, 36);   // classic dark: the window
 // a control's background: the window's picture, lined up with where the control is
 static void AlignBackground(HDC dc, HWND ctl) {
     POINT o = {0, 0};
@@ -2787,8 +2790,8 @@ static void UpdateAmountText() {
 
 static HWND CtlIn(HWND parent, const WCHAR* cls, const WCHAR* text, DWORD style, int x, int y, int w, int h, int id,
                   bool bold = false) {
-    if (g_theme == 0 && parent == g_settings && !wcscmp(cls, L"BUTTON") && (style & BS_TYPEMASK) == BS_GROUPBOX) {
-        g_panels.push_back(Panel{RECT{Sc(x), Sc(y - 4), Sc(x + w), Sc(y + h)}, text ? text : L""});
+    if (Painted() && parent == g_settings && !wcscmp(cls, L"BUTTON") && (style & BS_TYPEMASK) == BS_GROUPBOX) {
+        g_panels.push_back(Panel{RECT{Sc(x), Sc(y), Sc(x + w), Sc(y + h)}, text ? text : L""});
         return nullptr;   // drawn into the background instead
     }
     HWND c = CreateWindowExW(0, cls, text, WS_CHILD | WS_VISIBLE | style, Sc(x), Sc(y), Sc(w), Sc(h), parent,
@@ -2899,7 +2902,7 @@ static void DrawTile(const DRAWITEMSTRUCT* di) {
     int i = (int)di->CtlID - IDC_TILE;
     HDC dc = di->hDC;
     RECT rc = di->rcItem;
-    const bool galaxy = g_theme == 0 && g_bgBrush;
+    const bool galaxy = Painted() && g_bgBrush;   // galaxy or dark: light text, the window's picture behind
     if (galaxy) {
         AlignBackground(dc, di->hwndItem);
         FillRect(dc, &rc, g_bgBrush);
@@ -2909,8 +2912,8 @@ static void DrawTile(const DRAWITEMSTRUCT* di) {
     if (i < 0 || i >= (int)g_recent.size()) return;
     bool sel = i == g_tileSel;
     if (sel || (di->itemState & ODS_SELECTED)) {
-        HBRUSH br = CreateSolidBrush(galaxy ? RGB(62, 22, 118) : RGB(243, 236, 255));
-        HPEN pen = CreatePen(PS_SOLID, Sc(2), galaxy ? RGB(179, 136, 255) : RGB(127, 0, 255));
+        HBRUSH br = CreateSolidBrush(!galaxy ? RGB(243, 236, 255) : g_theme == 2 ? RGB(58, 44, 90) : RGB(62, 22, 118));
+        HPEN pen = CreatePen(PS_SOLID, Sc(2), !galaxy ? RGB(127, 0, 255) : g_theme == 2 ? RGB(155, 109, 255) : RGB(179, 136, 255));
         HGDIOBJ ob = SelectObject(dc, br), op = SelectObject(dc, pen);
         RoundRect(dc, rc.left + Sc(1), rc.top + Sc(1), rc.right - Sc(1), rc.bottom - Sc(1), Sc(14), Sc(14));
         SelectObject(dc, ob);
@@ -3376,7 +3379,6 @@ static void BuildGalaxyBackground() {
     GetClientRect(g_settings, &cr);
     const int W = cr.right, H = cr.bottom;
     if (W <= 0 || H <= 0) return;
-    if (!g_galaxyBmp) g_galaxyBmp = LoadJpegResource(3, &g_galaxySize);
     BYTE* px = nullptr;
     g_bgBmp = NewDib(W, H, &px);
     if (!g_bgBmp) return;
@@ -3385,14 +3387,16 @@ static void BuildGalaxyBackground() {
     HGDIOBJ oldMem = SelectObject(mem, g_bgBmp);
     SetStretchBltMode(mem, HALFTONE);
     SetBrushOrgEx(mem, 0, 0, nullptr);
-    if (g_galaxyBmp) {   // the galaxy covers the window: cut, never stretched
+    const bool dark = g_theme == 2;   // classic dark: no galaxy, a plain dark window with classic frames
+    if (!dark && !g_galaxyBmp) g_galaxyBmp = LoadJpegResource(3, &g_galaxySize);
+    if (!dark && g_galaxyBmp) {   // the galaxy covers the window: cut, never stretched
         HGDIOBJ o = SelectObject(src, g_galaxyBmp);
         double sc = std::max((double)W / g_galaxySize.cx, (double)H / g_galaxySize.cy);
         int sw = std::min((int)(W / sc), (int)g_galaxySize.cx), sh = std::min((int)(H / sc), (int)g_galaxySize.cy);
         StretchBlt(mem, 0, 0, W, H, src, (g_galaxySize.cx - sw) / 2, (g_galaxySize.cy - sh) / 2, sw, sh, SRCCOPY);
         SelectObject(src, o);
     } else {
-        HBRUSH b = CreateSolidBrush(RGB(20, 6, 40));
+        HBRUSH b = CreateSolidBrush(dark ? kDarkBack : RGB(20, 6, 40));
         FillRect(mem, &cr, b);
         DeleteObject(b);
     }
@@ -3411,7 +3415,7 @@ static void BuildGalaxyBackground() {
             StretchBlt(t, 0, 0, Sc(kSetW), bh, src, 0, 0, bm.bmWidth, bm.bmHeight, SRCCOPY);
             GdiFlush();
             for (int y = 0; y < bh; y++) {
-                float a = y < bh * 0.55f ? 1.f : 1.f - (y - bh * 0.55f) / (bh * 0.45f);
+                float a = dark || y < bh * 0.55f ? 1.f : 1.f - (y - bh * 0.55f) / (bh * 0.45f);   // dark: no fade
                 int ai = (int)(a * 256);
                 BYTE* d = px + (size_t)y * W * 4;
                 const BYTE* sp = bpx + (size_t)y * bw * 4;
@@ -3425,9 +3429,32 @@ static void BuildGalaxyBackground() {
             GdiFlush();
         }
     }
+    if (dark) {   // classic frames: a thin grey line, the title on it
+        HPEN pen = CreatePen(PS_SOLID, 1, RGB(84, 78, 98));
+        HGDIOBJ op = SelectObject(mem, pen), ob = SelectObject(mem, GetStockObject(NULL_BRUSH));
+        HBRUSH back = CreateSolidBrush(kDarkBack);
+        HGDIOBJ of = SelectObject(mem, g_fontBold);
+        SetBkMode(mem, TRANSPARENT);
+        SetTextColor(mem, RGB(236, 234, 242));
+        for (const Panel& p : g_panels) {
+            RoundRect(mem, p.r.left, p.r.top + Sc(8), p.r.right, p.r.bottom, Sc(6), Sc(6));
+            SIZE ts;
+            GetTextExtentPoint32W(mem, p.title.c_str(), (int)p.title.size(), &ts);
+            RECT tb = {p.r.left + Sc(8), p.r.top, p.r.left + Sc(8) + ts.cx + Sc(8), p.r.top + ts.cy};
+            FillRect(mem, &tb, back);
+            TextOutW(mem, p.r.left + Sc(12), p.r.top, p.title.c_str(), (int)p.title.size());
+        }
+        SelectObject(mem, of);
+        SelectObject(mem, ob);
+        SelectObject(mem, op);
+        DeleteObject(pen);
+        DeleteObject(back);
+        g_panels.clear();   // nothing more to draw for them
+    }
     // the panels: dark and see-through, with rounded corners and a thin lavender edge
     const float rad = (float)Sc(12);
-    for (const Panel& p : g_panels) {
+    for (Panel p : g_panels) {
+        p.r.top -= Sc(4);
         int l = std::max(0, (int)p.r.left), t = std::max(0, (int)p.r.top);
         int r = std::min(W, (int)p.r.right), b = std::min(H, (int)p.r.bottom);
         for (int y = t; y < b; y++) {
@@ -3452,7 +3479,7 @@ static void BuildGalaxyBackground() {
     SetBkMode(mem, TRANSPARENT);
     SetTextColor(mem, RGB(255, 255, 255));
     HGDIOBJ of = SelectObject(mem, g_fontBold);
-    for (const Panel& p : g_panels) TextOutW(mem, p.r.left + Sc(14), p.r.top + Sc(6), p.title.c_str(), (int)p.title.size());
+    for (const Panel& p : g_panels) TextOutW(mem, p.r.left + Sc(14), p.r.top + Sc(2), p.title.c_str(), (int)p.title.size());
     SelectObject(mem, of);
     GdiFlush();
     SelectObject(mem, oldMem);
@@ -3460,6 +3487,28 @@ static void BuildGalaxyBackground() {
     DeleteDC(mem);
     ReleaseDC(nullptr, screen);
     g_bgBrush = CreatePatternBrush(g_bgBmp);
+}
+
+// galaxy and dark: Windows' own dark versions of the buttons, drop-down lists and the server list (Windows 10 1809 and
+// later; older Windows keeps the light ones)
+static void DarkControls() {
+    EnumChildWindows(
+        g_settings,
+        [](HWND c, LPARAM) -> BOOL {
+            WCHAR cls[32];
+            GetClassNameW(c, cls, 32);
+            if (!_wcsicmp(cls, L"Button")) {
+                LONG bs = GetWindowLongW(c, GWL_STYLE) & BS_TYPEMASK;
+                if (bs == BS_PUSHBUTTON || bs == BS_DEFPUSHBUTTON) SetWindowTheme(c, L"DarkMode_Explorer", nullptr);
+            } else if (!_wcsicmp(cls, L"ComboBox")) {
+                SetWindowTheme(c, L"DarkMode_CFD", nullptr);
+            } else if (!_wcsicmp(cls, WC_LISTVIEWW)) {
+                SetWindowTheme(c, L"DarkMode_Explorer", nullptr);
+                if (HWND hd = ListView_GetHeader(c)) SetWindowTheme(hd, L"DarkMode_ItemsView", nullptr);
+            }
+            return TRUE;
+        },
+        0);
 }
 
 static void PaintGalaxyBackground(HDC dc) {
@@ -3536,7 +3585,7 @@ static LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         }
         case WM_ERASEBKGND:
         case WM_PRINTCLIENT:   // also the corners of themed buttons and boxes (they ask the window for its background)
-            if (g_theme == 0 && g_bgBmp) {
+            if (Painted() && g_bgBmp) {
                 PaintGalaxyBackground((HDC)wp);
                 return 1;
             }
@@ -3544,7 +3593,7 @@ static LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_PAINT: {
             PAINTSTRUCT ps;
             HDC dc = BeginPaint(h, &ps);
-            if (g_theme == 0 && g_bgBmp) {
+            if (Painted() && g_bgBmp) {
                 PaintGalaxyBackground(dc);
             } else if (g_bannerBmp) {
                 BITMAP bm;
@@ -3561,9 +3610,17 @@ static LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             EndPaint(h, &ps);
             return 0;
         }
+        case WM_CTLCOLORLISTBOX:   // the open list of a drop-down
+            if (Painted()) {
+                static HBRUSH listBack = CreateSolidBrush(RGB(32, 28, 42));
+                SetBkColor((HDC)wp, RGB(32, 28, 42));
+                SetTextColor((HDC)wp, kGalaxyText);
+                return (LRESULT)listBack;
+            }
+            break;
         case WM_CTLCOLORSTATIC:
         case WM_CTLCOLORBTN:
-            if (g_theme == 0 && g_bgBrush) {   // galaxy: the window's picture behind, light text
+            if (Painted() && g_bgBrush) {   // galaxy and dark: the window's picture behind, light text
                 HDC dc = (HDC)wp;
                 AlignBackground(dc, (HWND)lp);
                 SetBkMode(dc, TRANSPARENT);
@@ -3583,7 +3640,7 @@ static LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_NOTIFY: {
             const NMHDR* nm = (const NMHDR*)lp;
             if (nm->idFrom == IDC_SRVLIST && (nm->code == NM_DBLCLK || nm->code == LVN_ITEMACTIVATE)) JoinSelectedServer();
-            if (nm->code == NM_CUSTOMDRAW && g_theme == 0 && g_bgBrush) {   // galaxy: check boxes with light text
+            if (nm->code == NM_CUSTOMDRAW && Painted() && g_bgBrush) {   // galaxy and dark: check boxes with light text
                 LONG bs = GetWindowLongW(nm->hwndFrom, GWL_STYLE) & BS_TYPEMASK;
                 WCHAR cls[16];
                 GetClassNameW(nm->hwndFrom, cls, 16);
@@ -3656,7 +3713,7 @@ static LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 }
                 case IDC_THEME:
                     if (HIWORD(wp) == CBN_SELCHANGE) {
-                        int t = Clamp((int)SendDlgItemMessageW(h, IDC_THEME, CB_GETCURSEL, 0, 0), 0, 1);
+                        int t = Clamp((int)SendDlgItemMessageW(h, IDC_THEME, CB_GETCURSEL, 0, 0), 0, 2);
                         if (t != g_theme) {
                             g_theme = t;
                             SaveInt(L"theme", g_theme);
@@ -3751,7 +3808,7 @@ static void ShowSettings() {
     }
     const int W = kSetW, H = kSetH;
     DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-    if (g_theme == 0) style |= WS_CLIPCHILDREN;   // galaxy: no group boxes, the window never paints under its controls
+    if (Painted()) style |= WS_CLIPCHILDREN;   // no group boxes: the window never paints under its controls
     // the system's scale, made smaller when the window would not fit the screen (e.g. 150 % on a 1080p laptop)
     RECT wa;
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
@@ -3806,9 +3863,10 @@ static void ShowSettings() {
         HWND list = Ctl(WC_LISTVIEWW, L"", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOSORTHEADER | WS_BORDER | WS_TABSTOP,
                         sx, gy + 46, sw, 94, IDC_SRVLIST);
         ListView_SetExtendedListViewStyle(list, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
-        if (g_theme == 0) {   // galaxy: a dark list
-            ListView_SetBkColor(list, RGB(18, 8, 38));
-            ListView_SetTextBkColor(list, RGB(18, 8, 38));
+        if (Painted()) {   // galaxy and dark: a dark list
+            COLORREF bg = g_theme == 2 ? RGB(22, 20, 28) : RGB(18, 8, 38);
+            ListView_SetBkColor(list, bg);
+            ListView_SetTextBkColor(list, bg);
             ListView_SetTextColor(list, kGalaxyText);
         }
         const WCHAR* cols[3] = {TR(L"Giocatori", L"Players"), TR(L"Ping medio", L"Average ping"), L"FPS"};
@@ -3871,6 +3929,7 @@ static void ShowSettings() {
     HWND look = Ctl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, ix + 68, y + 76, 200, 120, IDC_THEME);
     SendMessageW(look, CB_ADDSTRING, 0, (LPARAM)TR(L"Galassia", L"Galaxy"));
     SendMessageW(look, CB_ADDSTRING, 0, (LPARAM)TR(L"Classico", L"Classic"));
+    SendMessageW(look, CB_ADDSTRING, 0, (LPARAM)TR(L"Classico (scuro)", L"Classic (dark)"));
     SendMessageW(look, CB_SETCURSEL, g_theme, 0);
 
     y = top + 328;
@@ -3939,7 +3998,10 @@ static void ShowSettings() {
     Ctl(L"BUTTON", TR(L"Ripristina originali", L"Restore originals"), WS_TABSTOP, jx + jw - 180, H - 50, 180, 28, IDC_RESTORE);
     UpdateVersionLine();
     UpdateStatus();
-    if (g_theme == 0) BuildGalaxyBackground();
+    if (Painted()) {
+        BuildGalaxyBackground();
+        DarkControls();
+    }
     ShowWindow(g_settings, SW_SHOW);
     SetForegroundWindow(g_settings);
 }

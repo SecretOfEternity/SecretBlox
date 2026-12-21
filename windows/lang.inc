@@ -17,6 +17,7 @@ static const WCHAR* const kTrText[][8] = {
     {L"Balanced", L"Echilibrat", L"Equilibrado", nullptr, L"Equilibrado", nullptr, L"Équilibré", nullptr},
     {L"Beta: with low FPS it can glitch the picture. At least 120 FPS recommended.", L"Beta: cu puţine FPS poate strica imaginea. Recomandat cel puţin 120 FPS.", L"Beta: con pocos FPS puede dar fallos visuales. Se recomiendan al menos 120 FPS.", nullptr, L"Beta: com poucos FPS pode dar falhas visuais. Recomendam-se pelo menos 120 FPS.", L"Beta: com poucos FPS pode dar falhas visuais. Recomendado pelo menos 120 FPS.", L"Bêta : avec peu de FPS, l'image peut avoir des défauts. Au moins 120 FPS conseillés.", nullptr},
     {L"Classic", L"Clasic", L"Clásico", nullptr, L"Clássico", nullptr, L"Classique", nullptr},
+    {L"Classic (dark)", L"Clasic (întunecat)", L"Clásico (oscuro)", nullptr, L"Clássico (escuro)", nullptr, L"Classique (sombre)", nullptr},
     {L"Click here, then \"Update\": it installs by itself.", L"Fă clic aici, apoi pe \"Actualizează\": se instalează singur.", L"Haz clic aquí y luego en \"Actualizar\": se instala solo.", nullptr, L"Clica aqui e depois em \"Atualizar\": instala-se sozinho.", L"Clique aqui e depois em \"Atualizar\": ele se instala sozinho.", L"Clique ici, puis sur « Mettre à jour » : il s'installe tout seul.", nullptr},
     {L"Close", L"Închide", L"Cerrar", nullptr, L"Fechar", nullptr, L"Fermer", nullptr},
     {L"Detail distance", L"Distanţă detalii", L"Distancia detalle", nullptr, L"Distância detalhe", nullptr, L"Distance détails", nullptr},

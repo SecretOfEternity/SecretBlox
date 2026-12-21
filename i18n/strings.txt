@@ -1636,3 +1636,9 @@ ro: Clasic
 es: Clásico
 pt: Clássico
 fr: Classique
+
+en: Classic (dark)
+ro: Clasic (întunecat)
+es: Clásico (oscuro)
+pt: Clássico (escuro)
+fr: Classique (sombre)

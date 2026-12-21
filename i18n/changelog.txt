@@ -5,13 +5,13 @@
 # The newest version here must be the one in VERSION (the CI checks it).
 
 == 1.12 alpha | 21/12/2026
-it: Nuovo aspetto "Galassia": uno sfondo galattico fisso dietro la finestra, con pannelli scuri e scritte chiare, su Windows, Mac, Linux e Android. Se preferisci la finestra di prima scegli "Classico" in Generale, alla voce Aspetto.
-en: New "Galaxy" look: a still galaxy picture behind the window, with dark panels and light text, on Windows, Mac, Linux and Android. If you prefer the old window, pick "Classic" in General, under Look.
-ro: Aspect nou "Galaxie": o imagine fixă cu o galaxie în spatele ferestrei, cu panouri închise și text deschis, pe Windows, Mac, Linux și Android. Dacă preferi fereastra de dinainte, alege "Clasic" în General, la Aspect.
-es: Nuevo aspecto "Galaxia": una imagen fija de una galaxia detrás de la ventana, con paneles oscuros y texto claro, en Windows, Mac, Linux y Android. Si prefieres la ventana de antes, elige "Clásico" en General, en Aspecto.
-pt: Novo aspeto "Galáxia": uma imagem fixa de uma galáxia atrás da janela, com painéis escuros e texto claro, no Windows, Mac, Linux e Android. Se preferires a janela de antes, escolhe "Clássico" em Geral, em Aspeto.
-br: Nova aparência "Galáxia": uma imagem fixa de uma galáxia atrás da janela, com painéis escuros e texto claro, no Windows, Mac, Linux e Android. Se preferir a janela de antes, escolha "Clássico" em Geral, em Aparência.
-fr: Nouvelle apparence « Galaxie » : une image fixe de galaxie derrière la fenêtre, avec des panneaux sombres et du texte clair, sur Windows, Mac, Linux et Android. Si tu préfères l'ancienne fenêtre, choisis « Classique » dans Général, à Apparence.
+it: Nuovo aspetto "Galassia": uno sfondo galattico fisso dietro la finestra, con pannelli scuri e scritte chiare, su Windows, Mac, Linux e Android. In Generale, alla voce Aspetto, puoi tornare alla finestra di prima ("Classico") o averla scura ("Classico (scuro)").
+en: New "Galaxy" look: a still galaxy picture behind the window, with dark panels and light text, on Windows, Mac, Linux and Android. In General, under Look, you can go back to the old window ("Classic") or have it dark ("Classic (dark)").
+ro: Aspect nou "Galaxie": o imagine fixă cu o galaxie în spatele ferestrei, cu panouri închise și text deschis, pe Windows, Mac, Linux și Android. În General, la Aspect, poți reveni la fereastra de dinainte ("Clasic") sau o poți avea întunecată ("Clasic (întunecat)").
+es: Nuevo aspecto "Galaxia": una imagen fija de una galaxia detrás de la ventana, con paneles oscuros y texto claro, en Windows, Mac, Linux y Android. En General, en Aspecto, puedes volver a la ventana de antes ("Clásico") o tenerla oscura ("Clásico (oscuro)").
+pt: Novo aspeto "Galáxia": uma imagem fixa de uma galáxia atrás da janela, com painéis escuros e texto claro, no Windows, Mac, Linux e Android. Em Geral, em Aspeto, podes voltar à janela de antes ("Clássico") ou tê-la escura ("Clássico (escuro)").
+br: Nova aparência "Galáxia": uma imagem fixa de uma galáxia atrás da janela, com painéis escuros e texto claro, no Windows, Mac, Linux e Android. Em Geral, em Aparência, você pode voltar à janela de antes ("Clássico") ou deixá-la escura ("Clássico (escuro)").
+fr: Nouvelle apparence « Galaxie » : une image fixe de galaxie derrière la fenêtre, avec des panneaux sombres et du texte clair, sur Windows, Mac, Linux et Android. Dans Général, à Apparence, tu peux revenir à l'ancienne fenêtre (« Classique ») ou l'avoir sombre (« Classique (sombre) »).
 
 it: Mac: il banner in cima alla finestra ora è dritto.
 en: Mac: the banner at the top of the window is the right way up now.

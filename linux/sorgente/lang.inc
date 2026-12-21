@@ -22,6 +22,7 @@ static const char* const kTrText[][8] = {
     {"Cannot read the version on GitHub (internet? curl?).", "Nu pot citi versiunea de pe GitHub (internet? curl?).", "No puedo leer la versión en GitHub (¿internet? ¿curl?).", nullptr, "Não consigo ler a versão no GitHub (internet? curl?).", nullptr, "Impossible de lire la version sur GitHub (Internet ? curl ?).", nullptr},
     {"Cannot save the settings.", "Nu pot salva setările.", "No puedo guardar los ajustes.", "No puedo guardar la configuración.", "Não consigo guardar as definições.", "Não consigo salvar as configurações.", "Impossible d'enregistrer les réglages.", nullptr},
     {"Classic", "Clasic", "Clásico", nullptr, "Clássico", nullptr, "Classique", nullptr},
+    {"Classic (dark)", "Clasic (întunecat)", "Clásico (oscuro)", nullptr, "Clássico (escuro)", nullptr, "Classique (sombre)", nullptr},
     {"Close", "Închide", "Cerrar", nullptr, "Fechar", nullptr, "Fermer", nullptr},
     {"Detail distance", "Distanță detalii", "Distancia detalle", nullptr, "Distância detalhe", nullptr, "Distance détails", nullptr},
     {"Done: %s. It takes effect the next time you open Sober.\n", "Gata: %s. Se aplică data viitoare când deschizi Sober.\n", "Hecho: %s. Vale desde la próxima vez que abras Sober.\n", nullptr, "Feito: %s. Vale a partir da próxima vez que abrires o Sober.\n", "Pronto: %s. Vale a partir da próxima vez que você abrir o Sober.\n", "C'est fait : %s. Appliqué au prochain lancement de Sober.\n", nullptr},

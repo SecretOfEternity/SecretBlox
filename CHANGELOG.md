@@ -4,7 +4,7 @@ Every version, newest first. In Italian: [CHANGELOG.it.md](CHANGELOG.it.md). The
 
 ## 1.12 alpha — 21/12/2026
 
-- New "Galaxy" look: a still galaxy picture behind the window, with dark panels and light text, on Windows, Mac, Linux and Android. If you prefer the old window, pick "Classic" in General, under Look.
+- New "Galaxy" look: a still galaxy picture behind the window, with dark panels and light text, on Windows, Mac, Linux and Android. In General, under Look, you can go back to the old window ("Classic") or have it dark ("Classic (dark)").
 - Mac: the banner at the top of the window is the right way up now.
 - Android, with root: "FPS limit (test)". It writes 90, 120 or 144 FPS (as far as your screen goes) into Roblox's settings, the same ones the PC menu uses, without touching the game. Roblox on the phone may ignore it and stay at 60; "Restore originals" puts the old value back.
 

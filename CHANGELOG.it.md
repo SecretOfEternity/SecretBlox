@@ -4,7 +4,7 @@ Tutte le versioni, dalla più nuova. In inglese: [CHANGELOG.md](CHANGELOG.md). L
 
 ## 1.12 alpha — 21/12/2026
 
-- Nuovo aspetto "Galassia": uno sfondo galattico fisso dietro la finestra, con pannelli scuri e scritte chiare, su Windows, Mac, Linux e Android. Se preferisci la finestra di prima scegli "Classico" in Generale, alla voce Aspetto.
+- Nuovo aspetto "Galassia": uno sfondo galattico fisso dietro la finestra, con pannelli scuri e scritte chiare, su Windows, Mac, Linux e Android. In Generale, alla voce Aspetto, puoi tornare alla finestra di prima ("Classico") o averla scura ("Classico (scuro)").
 - Mac: il banner in cima alla finestra ora è dritto.
 - Android, col root: "Limite FPS (prova)". Scrive 90, 120 o 144 FPS (fin dove arriva il tuo schermo) nelle impostazioni di Roblox, le stesse che usa il menu su PC, senza toccare il gioco. Roblox sul telefono potrebbe ignorarlo e restare a 60; "Ripristina originali" rimette il valore di prima.
 

@@ -189,8 +189,10 @@ final class FlippedView: NSView {
     override var isFlipped: Bool { true }
 }
 
-/// The window's look: galaxy (a still picture behind the window, dark see-through panels, light text) or classic
-var galaxyLook: Bool { Settings.d.string(forKey: "theme") != "classic" }
+/// The window's look: galaxy (a still picture behind the window, dark see-through panels, light text), classic, or
+/// classic dark (the classic window in the Mac's dark appearance)
+var galaxyLook: Bool { let t = Settings.d.string(forKey: "theme"); return t != "classic" && t != "dark" }
+var darkLook: Bool { Settings.d.string(forKey: "theme") == "dark" }
 
 /// The galaxy picture, filling the view (cut, never stretched)
 final class GalaxyView: NSView {
@@ -263,10 +265,10 @@ final class TileView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         if selected {
             let r = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 9, yRadius: 9)
-            (galaxyLook ? NSColor(calibratedRed: 0.5, green: 0, blue: 1, alpha: 0.42)
+            (galaxyLook || darkLook ? NSColor(calibratedRed: 0.5, green: 0, blue: 1, alpha: 0.42)
                         : NSColor(calibratedRed: 0.95, green: 0.93, blue: 1, alpha: 1)).setFill()
             r.fill()
-            (galaxyLook ? NSColor(calibratedRed: 0.7, green: 0.53, blue: 1, alpha: 1)
+            (galaxyLook || darkLook ? NSColor(calibratedRed: 0.7, green: 0.53, blue: 1, alpha: 1)
                         : NSColor(calibratedRed: 0.5, green: 0, blue: 1, alpha: 1)).setStroke()
             r.lineWidth = 2
             r.stroke()
@@ -335,7 +337,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, N
         window.title = "SecretBlox (alpha)"
         window.isReleasedWhenClosed = false
         window.delegate = self
-        if galaxyLook { window.appearance = NSAppearance(named: .darkAqua) }   // light text on the galaxy
+        if galaxyLook || darkLook { window.appearance = NSAppearance(named: .darkAqua) }   // light text
         root.frame = NSRect(x: 0, y: 0, width: SettingsWindow.W, height: SettingsWindow.H)
         root.wantsLayer = true
         window.contentView = root
@@ -476,7 +478,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, N
         let warn = label(T("Beta: con pochi FPS può dare problemi visivi. Consigliati almeno 120 FPS.",
                            "Beta: with low FPS it can glitch the picture. At least 120 FPS recommended."),
                          28, y + 54, lw - 32, 36, wrap: true)
-        warn.textColor = galaxyLook ? NSColor(calibratedRed: 1, green: 0.7, blue: 0.42, alpha: 1)
+        warn.textColor = galaxyLook || darkLook ? NSColor(calibratedRed: 1, green: 0.7, blue: 0.42, alpha: 1)
                                     : NSColor(calibratedRed: 0.69, green: 0.28, blue: 0, alpha: 1)
         _ = label(T("Lunghezza scia", "Trail length"), 28, y + 100, 110)
         slider = NSSlider(value: Double(Settings.amount), minValue: 25, maxValue: 300, target: self, action: #selector(amountChanged))
@@ -496,8 +498,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, N
         _ = label(T("Aspetto", "Look"), rx + 224, y + 28, 70)
         lookPopup = NSPopUpButton(frame: NSRect(x: rx + 296, y: y + 22, width: rw - 312, height: 26), pullsDown: false)
         lookPopup.font = comic
-        lookPopup.addItems(withTitles: [T("Galassia", "Galaxy"), T("Classico", "Classic")])
-        lookPopup.selectItem(at: galaxyLook ? 0 : 1)
+        lookPopup.addItems(withTitles: [T("Galassia", "Galaxy"), T("Classico", "Classic"), T("Classico (scuro)", "Classic (dark)")])
+        lookPopup.selectItem(at: galaxyLook ? 0 : darkLook ? 2 : 1)
         lookPopup.target = self
         lookPopup.action = #selector(lookChanged)
         root.addSubview(lookPopup)
@@ -725,9 +727,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, N
     }
 
     @objc func lookChanged() {
-        let galaxy = lookPopup.indexOfSelectedItem == 0
-        if galaxy == galaxyLook { return }
-        Settings.d.set(galaxy ? "galaxy" : "classic", forKey: "theme")
+        let i = lookPopup.indexOfSelectedItem
+        if i == (galaxyLook ? 0 : darkLook ? 2 : 1) { return }
+        Settings.d.set(i == 0 ? "galaxy" : i == 2 ? "dark" : "classic", forKey: "theme")
         app.languageChanged()   // the window is built again, in the same place
     }
 

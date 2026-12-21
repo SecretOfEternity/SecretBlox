@@ -85,22 +85,26 @@ public class MainActivity extends Activity {
     static final String VERSION = "1.12 alpha";
     static final String RELEASE = "https://github.com/SecretOfEternity/SecretBlox/releases/latest/download/";
     static final int PURPLE = 0xFF7F00FF, LILAC = 0xFFF3ECFF, PAGE = 0xFFF6F3FB;
-    // The look: galaxy (a still picture behind the page, dark see-through cards, light text) or classic (light)
-    boolean galaxy = true;
+    // The look: galaxy (a still picture behind the page, dark see-through cards, light text), classic (light) or classic
+    // dark (the classic page in dark colours)
+    boolean galaxy = true, dark = false;
     int INK, DIM, ORANGE, CARD, CARD_EDGE, BTN, BTN_EDGE, ROW_A, ROW_B, TILE_SEL;
 
     void pickLook() {
-        galaxy = !"classic".equals(prefs.getString("theme", "galaxy"));
-        INK = galaxy ? 0xFFEFE8FF : 0xFF1E1530;
-        DIM = galaxy ? 0xFFB9ABD8 : 0xFF6A5F80;
-        ORANGE = galaxy ? 0xFFFFB36B : 0xFFB04800;
-        CARD = galaxy ? 0xC70E0522 : Color.WHITE;
-        CARD_EDGE = galaxy ? 0x80B98CFF : 0xFFE2DBEF;
-        BTN = galaxy ? 0x26FFFFFF : Color.WHITE;
-        BTN_EDGE = galaxy ? 0x96C3A0FF : 0xFFCFC6E0;
-        ROW_A = galaxy ? 0x24FFFFFF : 0xFFF8F5FD;
-        ROW_B = galaxy ? 0x10FFFFFF : Color.WHITE;
-        TILE_SEL = galaxy ? 0x707F00FF : LILAC;
+        String t = prefs.getString("theme", "galaxy");
+        dark = "dark".equals(t);
+        galaxy = !dark && !"classic".equals(t);
+        boolean light = !galaxy && !dark;
+        INK = light ? 0xFF1E1530 : galaxy ? 0xFFEFE8FF : 0xFFECECF1;
+        DIM = light ? 0xFF6A5F80 : galaxy ? 0xFFB9ABD8 : 0xFFA49FB0;
+        ORANGE = light ? 0xFFB04800 : 0xFFFFB36B;
+        CARD = light ? Color.WHITE : galaxy ? 0xC70E0522 : 0xFF26222E;
+        CARD_EDGE = light ? 0xFFE2DBEF : galaxy ? 0x80B98CFF : 0xFF3C3648;
+        BTN = light ? Color.WHITE : galaxy ? 0x26FFFFFF : 0xFF322D3C;
+        BTN_EDGE = light ? 0xFFCFC6E0 : galaxy ? 0x96C3A0FF : 0xFF4E475E;
+        ROW_A = light ? 0xFFF8F5FD : galaxy ? 0x24FFFFFF : 0xFF2E2938;
+        ROW_B = light ? Color.WHITE : galaxy ? 0x10FFFFFF : 0xFF26222E;
+        TILE_SEL = light ? LILAC : galaxy ? 0x707F00FF : 0xFF3A2C5A;
     }
 
     // the banner over the galaxy: its lower half fades into the picture behind
@@ -204,7 +208,7 @@ public class MainActivity extends Activity {
         prefs = getSharedPreferences("secretblox", MODE_PRIVATE);
         pickLook();
         // galaxy: Android's dark look, so its own parts (dialogs, check boxes, lists) have light text too
-        setTheme(galaxy ? android.R.style.Theme_Material_NoActionBar : android.R.style.Theme_Material_Light_NoActionBar);
+        setTheme(galaxy || dark ? android.R.style.Theme_Material_NoActionBar : android.R.style.Theme_Material_Light_NoActionBar);
         super.onCreate(saved);
         boolean usedBefore = !prefs.getAll().isEmpty();
         lang = langFromCode(prefs.getString("language", "auto"));
@@ -268,7 +272,7 @@ public class MainActivity extends Activity {
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(10));
         bg.setColor(main ? PURPLE : BTN);
-        bg.setStroke(dp(1), main ? (galaxy ? 0xFFB388FF : PURPLE) : BTN_EDGE);
+        bg.setStroke(dp(1), main ? (galaxy || dark ? 0xFFB388FF : PURPLE) : BTN_EDGE);
         b.setBackground(bg);
         b.setTextColor(main ? Color.WHITE : INK);
         b.setPadding(dp(14), 0, dp(14), 0);
@@ -333,6 +337,7 @@ public class MainActivity extends Activity {
     void build() {
         getWindow().setStatusBarColor(0xFF1E0838);
         if (galaxy) getWindow().setNavigationBarColor(0xFF12062A);
+        if (dark) getWindow().setNavigationBarColor(0xFF17141D);
         ScrollView scroll = new ScrollView(this);
         FrameLayout screen = new FrameLayout(this);   // galaxy: the picture stays still behind the scrolling page
         if (galaxy) {
@@ -342,7 +347,7 @@ public class MainActivity extends Activity {
             screen.setBackgroundColor(0xFF14062A);
             screen.addView(sky, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         } else {
-            scroll.setBackgroundColor(PAGE);
+            scroll.setBackgroundColor(dark ? 0xFF17141D : PAGE);
         }
         screen.addView(scroll, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         LinearLayout page = new LinearLayout(this);
@@ -470,13 +475,15 @@ public class MainActivity extends Activity {
         });
         LinearLayout lookRow = row();
         lookRow.addView(text(T("Aspetto", "Look") + "  ", 15, false));
-        final Spinner lookSpinner = spinner(new String[] {T("Galassia", "Galaxy"), T("Classico", "Classic")}, galaxy ? 0 : 1);
+        final int lookNow = galaxy ? 0 : dark ? 2 : 1;
+        final Spinner lookSpinner = spinner(new String[] {T("Galassia", "Galaxy"), T("Classico", "Classic"),
+                                                          T("Classico (scuro)", "Classic (dark)")}, lookNow);
         lookRow.addView(lookSpinner, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         set.addView(lookRow);
         lookSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
-                if ((pos == 0) == galaxy) return;
-                prefs.edit().putString("theme", pos == 0 ? "galaxy" : "classic").apply();
+                if (pos == lookNow) return;
+                prefs.edit().putString("theme", pos == 0 ? "galaxy" : pos == 2 ? "dark" : "classic").apply();
                 recreate();
             }
             public void onNothingSelected(AdapterView<?> p) {}
@@ -971,7 +978,7 @@ public class MainActivity extends Activity {
                 GradientDrawable bg = new GradientDrawable();
                 bg.setCornerRadius(dp(12));
                 bg.setColor(TILE_SEL);
-                bg.setStroke(dp(2), galaxy ? 0xFFB388FF : PURPLE);
+                bg.setStroke(dp(2), galaxy || dark ? 0xFFB388FF : PURPLE);
                 t.setBackground(bg);
             }
             ImageView iv = new ImageView(this);

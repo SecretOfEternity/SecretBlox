@@ -22,6 +22,7 @@ final class Lang {
         put("Balanced", "Echilibrat", "Equilibrado", null, "Equilibrado", null, "Équilibré", null);
         put("Cancel", "Anulează", "Cancelar", null, "Cancelar", null, "Annuler", null);
         put("Classic", "Clasic", "Clásico", null, "Clássico", null, "Classique", null);
+        put("Classic (dark)", "Clasic (întunecat)", "Clásico (oscuro)", null, "Clássico (escuro)", null, "Classique (sombre)", null);
         put("Close", "Închide", "Cerrar", null, "Fechar", null, "Fermer", null);
         put("Close Roblox", "Închide Roblox", "Cerrar Roblox", null, "Fechar o Roblox", null, "Fermer Roblox", null);
         put("Could not write Roblox's FastFlags.", "Nu am putut scrie FastFlag-urile Roblox.", "No he podido escribir las FastFlags de Roblox.", "No pude escribir las FastFlags de Roblox.", "Não consegui escrever as FastFlags do Roblox.", null, "Impossible d'écrire les FastFlags de Roblox.", null);

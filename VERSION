@@ -1,8 +1,8 @@
 build=26
 version=1.12 alpha
-notes_it=Novità: il nuovo aspetto "Galassia" (sfondo galattico fisso) su Windows, Mac, Linux e Android, e puoi sempre tornare al "Classico". Su Android col root il "Limite FPS (prova)". In più la cronologia degli aggiornamenti (pulsante "Novità").
-notes_en=New: the "Galaxy" look (a still galaxy background) on Windows, Mac, Linux and Android, and you can always go back to "Classic". On Android with root, the "FPS limit (test)". Plus the update log ("What's new" button).
-notes_ro=Nou: aspectul "Galaxie" (fundal fix cu galaxie) pe Windows, Mac, Linux și Android, și poți reveni oricând la "Clasic". Pe Android cu root, "Limită FPS (test)". Plus istoricul actualizărilor (butonul "Noutăți").
-notes_es=Novedades: el aspecto "Galaxia" (fondo fijo de galaxia) en Windows, Mac, Linux y Android, y siempre puedes volver al "Clásico". En Android con root, el "Límite de FPS (prueba)". Además, el historial de actualizaciones (botón "Novedades").
-notes_pt=Novidades: o aspeto "Galáxia" (fundo fixo de galáxia) no Windows, Mac, Linux e Android, e podes sempre voltar ao "Clássico". No Android com root, o "Limite de FPS (teste)". E o histórico de atualizações (botão "Novidades").
-notes_fr=Nouveautés : l'apparence « Galaxie » (fond de galaxie fixe) sur Windows, Mac, Linux et Android, et tu peux toujours revenir au « Classique ». Sur Android avec le root, la « Limite de FPS (essai) ». Et l'historique des mises à jour (bouton « Nouveautés »).
+notes_it=Novità: il nuovo aspetto "Galassia" (sfondo galattico fisso) su Windows, Mac, Linux e Android, oppure "Classico" e "Classico (scuro)". Su Android col root il "Limite FPS (prova)". In più la cronologia degli aggiornamenti (pulsante "Novità").
+notes_en=New: the "Galaxy" look (a still galaxy background) on Windows, Mac, Linux and Android, or "Classic" and "Classic (dark)". On Android with root, the "FPS limit (test)". Plus the update log ("What's new" button).
+notes_ro=Nou: aspectul "Galaxie" (fundal fix cu galaxie) pe Windows, Mac, Linux și Android, sau "Clasic" și "Clasic (întunecat)". Pe Android cu root, "Limită FPS (test)". Plus istoricul actualizărilor (butonul "Noutăți").
+notes_es=Novedades: el aspecto "Galaxia" (fondo fijo de galaxia) en Windows, Mac, Linux y Android, o "Clásico" y "Clásico (oscuro)". En Android con root, el "Límite de FPS (prueba)". Además, el historial de actualizaciones (botón "Novedades").
+notes_pt=Novidades: o aspeto "Galáxia" (fundo fixo de galáxia) no Windows, Mac, Linux e Android, ou "Clássico" e "Clássico (escuro)". No Android com root, o "Limite de FPS (teste)". E o histórico de atualizações (botão "Novidades").
+notes_fr=Nouveautés : l'apparence « Galaxie » (fond de galaxie fixe) sur Windows, Mac, Linux et Android, ou « Classique » et « Classique (sombre) ». Sur Android avec le root, la « Limite de FPS (essai) ». Et l'historique des mises à jour (bouton « Nouveautés »).

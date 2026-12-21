@@ -348,17 +348,49 @@ static QDialog* ShowChanges(QWidget* parent) {
 }
 
 // ---------------------------------------------------------------- the look: galaxy (a still picture behind the window,
-// dark see-through panels, light text) or classic (the system's look). Kept in ~/.local/share/secretblox/gui.ini.
-static bool g_galaxy = true;
+// dark see-through panels, light text), classic (the system's look) or classic dark (the same window in dark colours).
+// Kept in ~/.local/share/secretblox/gui.ini.
+static bool g_galaxy = true, g_dark = false;
+static QString g_origStyle;   // the desktop's own widget style and colours, put back when leaving the dark look
+static QPalette g_origPalette;
 static QString GuiIniPath() { return DataDir() + "/gui.ini"; }
 static void LoadLook() {
     QSettings s(GuiIniPath(), QSettings::IniFormat);
-    g_galaxy = s.value("theme", "galaxy").toString() != "classic";
+    QString t = s.value("theme", "galaxy").toString();
+    g_dark = t == "dark";
+    g_galaxy = !g_dark && t != "classic";
 }
-static void SaveLook(bool galaxy) {
+static void SaveLook(int look) {   // 0 galaxy, 1 classic, 2 classic dark
     QDir().mkpath(DataDir());
     QSettings s(GuiIniPath(), QSettings::IniFormat);
-    s.setValue("theme", galaxy ? "galaxy" : "classic");
+    s.setValue("theme", look == 0 ? "galaxy" : look == 2 ? "dark" : "classic");
+}
+static QPalette DarkPalette() {
+    QPalette p;
+    auto set = [&p](QPalette::ColorRole r, const char* c, const char* disabled = nullptr) {
+        p.setColor(QPalette::All, r, QColor(c));
+        if (disabled) p.setColor(QPalette::Disabled, r, QColor(disabled));
+    };
+    set(QPalette::Window, "#1e1b24");
+    set(QPalette::WindowText, "#ececf1", "#6f6a7a");
+    set(QPalette::Base, "#16141c");
+    set(QPalette::AlternateBase, "#221f2a");
+    set(QPalette::Text, "#ececf1", "#6f6a7a");
+    set(QPalette::Button, "#2c2836");
+    set(QPalette::ButtonText, "#ececf1", "#6f6a7a");
+    set(QPalette::BrightText, "#ffffff");
+    set(QPalette::Highlight, "#7f00ff", "#3a3546");
+    set(QPalette::HighlightedText, "#ffffff");
+    set(QPalette::ToolTipBase, "#2c2836");
+    set(QPalette::ToolTipText, "#ececf1");
+    set(QPalette::PlaceholderText, "#8a8496");
+    set(QPalette::Link, "#b388ff");
+    set(QPalette::Light, "#3a3546");
+    set(QPalette::Midlight, "#332e3e");
+    set(QPalette::Mid, "#2a2632");
+    set(QPalette::Dark, "#141218");
+    set(QPalette::Shadow, "#0a090c");
+    return p;
 }
 static QImage LoadArt(const QString& name) {   // installed next to the banner, or next to the program
     QImage img(DataDir() + "/" + name);
@@ -443,6 +475,14 @@ static QString GalaxyStyle() {
         c.save(check);
     }
     return QString(kGalaxyStyle).replace("@ARROW@", arrow).replace("@CHECK@", check);
+}
+// classic dark: only the check boxes need help (Qt's own are hard to see on dark grey)
+static QString DarkStyle() {
+    GalaxyStyle();   // makes the check mark picture
+    return QString("#sbWindow QCheckBox::indicator { width: 14px; height: 14px; border: 1px solid #8a8496; border-radius: 3px;"
+                   " background: #16141c; }"
+                   "#sbWindow QCheckBox::indicator:checked { background: #7f00ff; border-color: #b388ff; image: url(%1); }")
+        .arg(DataDir() + "/ui/check.png");
 }
 
 // ---------------------------------------------------------------- widgets
@@ -604,6 +644,15 @@ class Window : public QWidget {
         setWindowTitle("SecretBlox (alpha)");
         setObjectName("sbWindow");
         LoadLook();
+        if (g_dark) {   // classic dark: Qt's plain style in dark colours
+            if (QApplication::style()->name().compare("fusion", Qt::CaseInsensitive))
+                QApplication::setStyle(QStyleFactory::create("Fusion"));
+            QApplication::setPalette(DarkPalette());   // the whole program (also the update log window)
+            setStyleSheet(DarkStyle());
+        } else if (!g_origStyle.isEmpty() && QApplication::style()->name() != g_origStyle) {
+            QApplication::setStyle(QStyleFactory::create(g_origStyle));
+            QApplication::setPalette(g_origPalette);
+        }
         if (g_galaxy) {
             galaxy = LoadArt("galaxy.jpg");
             setStyleSheet(GalaxyStyle());
@@ -722,6 +771,8 @@ class Window : public QWidget {
                                         "QToolButton:hover{background:rgba(170,110,255,50);}"
                                         "QToolButton:checked{background:rgba(127,0,255,110);border:2px solid #b388ff;"
                                         "font-weight:bold;color:#ffffff;}"
+                             : g_dark ? "QToolButton{border-radius:10px;padding:4px;} QToolButton:checked{background:#3a2c5a;"
+                                        "border:2px solid #9b6dff;font-weight:bold;color:#ffffff;}"
                                       : "QToolButton{border-radius:10px;padding:4px;} QToolButton:checked{background:#f3ecff;"
                                         "border:2px solid #7f00ff;font-weight:bold;}");
             t->onDouble = [this, i] { if (i < (int)recent.size()) play(i, false); };
@@ -809,7 +860,7 @@ class Window : public QWidget {
         v->addWidget(blurOn);
         auto* warn = Text(QT("Beta: con pochi FPS può dare problemi visivi. Consigliati almeno 120 FPS.",
                              "Beta: with low FPS it can glitch the picture. At least 120 FPS recommended."));
-        warn->setStyleSheet(g_galaxy ? "color:#ffb36b;" : "color:#b04800;");
+        warn->setStyleSheet(g_galaxy || g_dark ? "color:#ffb36b;" : "color:#b04800;");
         v->addWidget(warn);
         auto* row = new QHBoxLayout();
         auto* lab = Text(QT("Lunghezza scia", "Trail length"));
@@ -877,11 +928,12 @@ class Window : public QWidget {
         ll->setWordWrap(false);
         auto* look = new QComboBox();
         Plain(look);
-        look->addItems({QT("Galassia", "Galaxy"), QT("Classico", "Classic")});
-        look->setCurrentIndex(g_galaxy ? 0 : 1);
-        connect(look, QOverload<int>::of(&QComboBox::activated), this, [this](int i) {
-            if ((i == 0) == g_galaxy) return;
-            SaveLook(i == 0);
+        look->addItems({QT("Galassia", "Galaxy"), QT("Classico", "Classic"), QT("Classico (scuro)", "Classic (dark)")});
+        const int cur = g_galaxy ? 0 : g_dark ? 2 : 1;
+        look->setCurrentIndex(cur);
+        connect(look, QOverload<int>::of(&QComboBox::activated), this, [this, cur](int i) {
+            if (i == cur) return;
+            SaveLook(i);
             QTimer::singleShot(100, this, [this] { reopen(); });
         });
         l->setMinimumWidth(std::max(l->sizeHint().width(), ll->sizeHint().width()));
@@ -1355,6 +1407,8 @@ class Window : public QWidget {
 
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
+    g_origStyle = QApplication::style()->name();
+    g_origPalette = QApplication::palette();
     QApplication::setApplicationName("SecretBlox");
     QApplication::setDesktopFileName("secretblox");
     QFont f = QApplication::font();
