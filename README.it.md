@@ -4,36 +4,38 @@
 
 <h1 align="center">SecretBlox <sup>alpha</sup></h1>
 
-<p align="center"><b>Alpha (1.10):</b> funziona, ma è ancora in prova e può mostrare dei glitch. Su Windows e Mac, sui PC poco potenti (giochi sotto i 50 FPS circa), il blur si abbassa da solo, perché viene disegnato con un fotogramma di ritardo e mostrerebbe una seconda copia spostata della scena.</p>
+<p align="center"><b>Alpha (1.11):</b> funziona, ma è ancora in prova. <b>Il motion blur è in beta</b> ed è spento finché non lo accendi tu: con pochi FPS può dare problemi visivi, quindi si consigliano <b>almeno 120 FPS</b>. Su Windows e Mac viene disegnato con un fotogramma di ritardo: sotto i 110 FPS circa la scia si accorcia da sola, e sotto i 50 sparisce.</p>
 
 <p align="center">
-  Motion blur vero per Roblox e ottimizzazione automatica, per Windows, Mac e Linux.<br>
+  Launcher, scelta dei server, motion blur (beta) e ottimizzazione automatica per Roblox: Windows, Mac, Linux e Android.<br>
   <a href="README.md">English</a> · <b>Italiano</b>
 </p>
 
 <p align="center">
   <a href="https://github.com/SecretOfEternity/SecretBlox/releases/latest/download/SecretBlox-Setup.exe"><b>⬇ Windows</b></a> ·
   <a href="https://github.com/SecretOfEternity/SecretBlox/releases/latest/download/SecretBlox-Mac.zip"><b>⬇ Mac</b></a> ·
-  <a href="https://github.com/SecretOfEternity/SecretBlox/releases/latest/download/SecretBlox-Linux.zip"><b>⬇ Linux</b></a>
+  <a href="https://github.com/SecretOfEternity/SecretBlox/releases/latest/download/SecretBlox-Linux.zip"><b>⬇ Linux</b></a> ·
+  <a href="https://github.com/SecretOfEternity/SecretBlox/releases/latest/download/SecretBlox-Android.apk"><b>⬇ Android</b></a>
 </p>
 
 ---
 
 ## Cosa fa
 
-- **Motion blur in gioco**: quando ti muovi o giri la telecamera, quello che si muove viene sfocato nella sua direzione di movimento. HUD, chat e tutto ciò che sta fermo restano nitidi, e anche pioggia, particelle ed effetti che si muovono per conto loro. Recinzioni, muri di mattoni, erba, fumo e scintille non si spezzano più a blocchi: il movimento complessivo della telecamera guida la stima. Si accende da solo quando giochi.
+- **Motion blur in gioco (beta)**: quando ti muovi o giri la telecamera, quello che si muove viene sfocato nella sua direzione di movimento. HUD, chat e tutto ciò che sta fermo restano nitidi, e anche pioggia, particelle ed effetti che si muovono per conto loro. Recinzioni, muri di mattoni, erba, fumo e scintille non si spezzano più a blocchi: il movimento complessivo della telecamera guida la stima. Una volta acceso, parte da solo quando giochi.
 - **Ottimizzazione di Roblox** (Windows e Linux): guarda il tuo PC e sceglie il profilo giusto, da *Qualità massima* (texture più nitide, senza perdere FPS) a *Prestazioni massime* per i PC deboli. Usa solo FastFlag permesse da Roblox, quindi non rischi ban, e prima di cambiare qualcosa fa sempre una copia. Con "Ripristina originali" torna tutto com'era.
 - **Più scelte di ottimizzazione** (Windows e Linux, dalla 1.9): oltre al profilo puoi scegliere dettaglio grafico, texture, anti-aliasing, erba, distanza dei dettagli, luci più semplici, cielo semplice, motore grafico e, su Windows, il limite di FPS di Roblox e la scheda video veloce sui portatili che ne hanno due.
-- **Aggiornamenti automatici** (dalla 1.9): SecretBlox ti avvisa quando esce una nuova versione. Su Windows la installi con un clic e le tue impostazioni restano; su Linux è una voce del menu; su Mac il menu apre il nuovo download.
-- **Launcher** (Windows, dalla 1.10): gli ultimi giochi a cui hai giocato, con le loro icone prese da Roblox. Con un clic ci rientri, "Ultimo server" ti riporta nel server dov'eri, e la lista dei server pubblici (giocatori, ping medio, FPS) ti fa scegliere dove entrare. Legge i diari di Roblox e le pagine pubbliche di Roblox: non fa mai il login e non tocca il tuo account.
+- **Aggiornamenti automatici** (dalla 1.9): SecretBlox ti avvisa quando esce una nuova versione e ti dice cosa c'è di nuovo (dalla 1.11 controlla ogni mezz'ora e ogni volta che lo apri). Su Windows la installi con un clic e le tue impostazioni restano; su Linux è una voce del menu; su Mac il menu apre il nuovo download.
+- **Launcher** (Windows dalla 1.10, Mac, Linux e Android dalla 1.11): gli ultimi giochi a cui hai giocato, con le loro icone prese da Roblox. Con un clic ci rientri, "Ultimo server" ti riporta nel server dov'eri, e la lista dei server pubblici (giocatori, ping medio, FPS) ti fa scegliere dove entrare. Legge i diari di Roblox (su Android i giochi li aggiungi col loro link, o con "Condividi" da Roblox) e le pagine pubbliche di Roblox: non fa mai il login e non tocca il tuo account.
 - **9 lingue**: italiano, inglese, rumeno, spagnolo (Spagna e Messico), portoghese (Portogallo e Brasile), francese (Francia e Canada). Segue la lingua del sistema, e la puoi cambiare nelle impostazioni.
 
-| | Windows | Mac | Linux |
-|---|---|---|---|
-| Motion blur | ✅ | ✅ | ✅ (dentro Sober, qualsiasi desktop) |
-| Ottimizzazione | ✅ | — | ✅ |
-| Compatibile con | Roblox (anche dal Microsoft Store), Froststrap, Bloxstrap, Fishstrap, Voidstrap | Roblox, AppleBlox | Sober |
-| Parte da solo all'accensione | ✅ | ✅ | ✅ |
+| | Windows | Mac | Linux | Android |
+|---|---|---|---|---|
+| Launcher e server | ✅ | ✅ | ✅ | ✅ |
+| Motion blur (beta) | ✅ | ✅ | ✅ (dentro Sober, qualsiasi desktop) | — |
+| Ottimizzazione | ✅ | — | ✅ | — |
+| Finestra delle impostazioni | ✅ | ✅ | ✅ (Qt 6) | ✅ (l'app) |
+| Compatibile con | Roblox (anche dal Microsoft Store), Froststrap, Bloxstrap, Fishstrap, Voidstrap | Roblox, AppleBlox | Sober | l'app di Roblox |
 
 ## Windows
 
@@ -50,7 +52,7 @@ SecretBlox resta vicino all'orologio: clic sull'icona per le impostazioni (inten
    Se dice che l'app è danneggiata, nel Terminale scrivi `xattr -cr /Applications/SecretBlox.app` e riaprila.
 3. Concedi il permesso **Registrazione schermo**: serve per vedere la finestra di Roblox, non registra e non invia niente.
 
-SecretBlox vive nella barra dei menu in alto a destra e parte da solo a ogni accesso. Serve macOS 13 o più recente.
+SecretBlox vive nella barra dei menu in alto a destra e parte da solo a ogni accesso; **Apri SecretBlox** nel suo menu apre la finestra con gli ultimi giochi, i server, il motion blur e gli aggiornamenti. Serve macOS 13 o più recente.
 
 ## Linux (Sober)
 
@@ -58,7 +60,15 @@ SecretBlox vive nella barra dei menu in alto a destra e parte da solo a ogni acc
 2. Apri un terminale nella cartella e scrivi `sh install.sh`. Non serve la password.
 3. Se Sober era aperto, riaprilo. Non c'è altro da scegliere: il blur viene calcolato dentro le immagini di Sober (un livello Vulkan, come MangoHud), quindi niente ritardo e niente sopra il gioco.
 
-Nel menu delle applicazioni trovi **SecretBlox**: un clic accende o spegne il blur, il tasto destro apre profili, aggiornamento, ripristino e disinstallazione. Opzioni in più: `secretblox --set nome=valore` (per esempio `grass=3`). Tutti i dettagli sono in `LEGGIMI.txt` (italiano) e `README.txt` (inglese).
+Nel menu delle applicazioni trovi **SecretBlox**: apre la finestra (ultimi giochi, server, motion blur, ottimizzazione di Sober, aggiornamenti; serve Qt 6, che su KDE c'è già). Col tasto destro accendi o spegni il blur, e trovi profili, aggiornamento, ripristino e disinstallazione. Opzioni in più: `secretblox --set nome=valore` (per esempio `grass=3`). Tutti i dettagli sono in `LEGGIMI.txt` (italiano) e `README.txt` (inglese).
+
+## Android
+
+1. Dal telefono scarica **[SecretBlox-Android.apk](https://github.com/SecretOfEternity/SecretBlox/releases/latest/download/SecretBlox-Android.apk)** e aprilo; quando Android lo chiede, permetti l'installazione dal browser.
+2. Aggiungi i tuoi giochi: incolla il link di Roblox del gioco (o il suo numero), oppure nell'app di Roblox usa **Condividi** e scegli SecretBlox.
+3. Tocca un gioco e poi **Gioca**, oppure tocca un server nella lista per entrare proprio in quello.
+
+Su Android SecretBlox è solo il launcher: Android non permette ad altre app di cambiare Roblox (niente FastFlag senza root), e un motion blur dovrebbe registrare lo schermo e disegnare sopra il gioco con un fotogramma di ritardo a 60 FPS.
 
 ---
 

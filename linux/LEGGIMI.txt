@@ -61,6 +61,14 @@ bloccato nel 2025 le flag che sbloccavano più FPS. Per più FPS scegli
 "Prestazioni massime" (la grafica diventa più semplice).
 
 
+LA FINESTRA (dalla 1.11)
+Nel menu delle applicazioni, "SecretBlox" apre la finestra: gli ultimi giochi giocati in Sober
+(con le icone di Roblox), la scelta del server, il motion blur (beta: spento finché non lo
+accendi, consigliati almeno 120 FPS), l'ottimizzazione di Sober, la lingua e gli aggiornamenti.
+Serve Qt 6 (su KDE c'è già; altrimenti: sudo pacman -S qt6-base, sudo dnf install qt6-qtbase-gui,
+sudo apt install libqt6widgets6 libqt6network6). Da terminale: secretblox-gui
+
+
 ALTRE OPZIONI (dalla 1.9)
 Sopra al profilo puoi scegliere tu alcune cose, con  secretblox --set nome=valore
 (0 = automatico, decide il profilo). Valgono dal prossimo avvio di Sober.

@@ -61,6 +61,14 @@ Roblox blocked the flags that unlocked more FPS. For more FPS choose
 "Max performance" (simpler graphics).
 
 
+THE WINDOW (since 1.11)
+In the application menu, "SecretBlox" opens the window: the last games played in Sober (with
+Roblox's icons), picking the server, the motion blur (beta: off until you turn it on, at least
+120 FPS recommended), Sober optimization, language and updates. It needs Qt 6 (KDE has it;
+otherwise: sudo pacman -S qt6-base, sudo dnf install qt6-qtbase-gui,
+sudo apt install libqt6widgets6 libqt6network6). From a terminal: secretblox-gui
+
+
 MORE OPTIONS (since 1.9)
 On top of the profile you can choose some things yourself, with
 secretblox --set name=value  (0 = automatic, the profile decides). They apply the
