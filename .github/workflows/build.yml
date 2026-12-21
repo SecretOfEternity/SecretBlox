@@ -80,7 +80,7 @@ jobs:
           path: android/SecretBlox-Android.apk
 
   mac:
-    runs-on: macos-15
+    runs-on: macos-14   # macos-15 runners were not starting (21/12); the app targets macOS 13 anyway
     steps:
       - uses: actions/checkout@v4
       - name: Build SecretBlox.app
