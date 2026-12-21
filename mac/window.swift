@@ -189,15 +189,53 @@ final class FlippedView: NSView {
     override var isFlipped: Bool { true }
 }
 
+/// The window's look: galaxy (a still picture behind the window, dark see-through panels, light text) or classic
+var galaxyLook: Bool { Settings.d.string(forKey: "theme") != "classic" }
+
+/// The galaxy picture, filling the view (cut, never stretched)
+final class GalaxyView: NSView {
+    let image = Bundle.main.image(forResource: "galaxy")
+    override var isFlipped: Bool { true }
+    override func draw(_ dirtyRect: NSRect) {
+        guard let img = image, img.size.width > 0, img.size.height > 0 else {
+            NSColor(calibratedRed: 0.08, green: 0.02, blue: 0.16, alpha: 1).setFill()
+            bounds.fill()
+            return
+        }
+        let sc = max(bounds.width / img.size.width, bounds.height / img.size.height)
+        let w = bounds.width / sc, h = bounds.height / sc
+        img.draw(in: bounds, from: NSRect(x: (img.size.width - w) / 2, y: (img.size.height - h) / 2, width: w, height: h),
+                 operation: .copy, fraction: 1, respectFlipped: true, hints: nil)
+    }
+}
+
 final class BannerView: NSView {
     let image = Bundle.main.image(forResource: "banner")
+    var galaxy: NSImage?        // galaxy look: the window's picture, which the banner's lower half fades into
+    var windowSize = NSSize.zero
     override var isFlipped: Bool { true }
     override func draw(_ dirtyRect: NSRect) {
         if let img = image {
-            img.draw(in: bounds, from: .zero, operation: .copy, fraction: 1)
+            img.draw(in: bounds, from: .zero, operation: .copy, fraction: 1, respectFlipped: true, hints: nil)
         } else {
             NSColor(calibratedRed: 0.12, green: 0.03, blue: 0.24, alpha: 1).setFill()
             bounds.fill()
+        }
+        if let g = galaxy, g.size.width > 0, windowSize.width > 0 {
+            // the same part of the galaxy as behind the window (see GalaxyView), drawn over the banner in thin strips
+            // that get more opaque towards the bottom
+            let sc = max(windowSize.width / g.size.width, windowSize.height / g.size.height)
+            let ox = (g.size.width - windowSize.width / sc) / 2, oy = (g.size.height - windowSize.height / sc) / 2
+            let start = bounds.height * 0.55, strip: CGFloat = 2
+            var y = start
+            while y < bounds.height {
+                let hgt = min(strip, bounds.height - y)
+                let a = (y + hgt / 2 - start) / (bounds.height - start)
+                let src = NSRect(x: ox, y: g.size.height - (oy + (y + hgt) / sc), width: bounds.width / sc, height: hgt / sc)
+                g.draw(in: NSRect(x: 0, y: y, width: bounds.width, height: hgt), from: src, operation: .sourceOver,
+                       fraction: a, respectFlipped: true, hints: nil)
+                y += strip
+            }
         }
         let size = bounds.height * 0.42
         let font = NSFont(name: "Comic Sans MS Bold", size: size) ?? NSFont.boldSystemFont(ofSize: size)
@@ -225,9 +263,11 @@ final class TileView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         if selected {
             let r = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 9, yRadius: 9)
-            NSColor(calibratedRed: 0.95, green: 0.93, blue: 1, alpha: 1).setFill()
+            (galaxyLook ? NSColor(calibratedRed: 0.5, green: 0, blue: 1, alpha: 0.42)
+                        : NSColor(calibratedRed: 0.95, green: 0.93, blue: 1, alpha: 1)).setFill()
             r.fill()
-            NSColor(calibratedRed: 0.5, green: 0, blue: 1, alpha: 1).setStroke()
+            (galaxyLook ? NSColor(calibratedRed: 0.7, green: 0.53, blue: 1, alpha: 1)
+                        : NSColor(calibratedRed: 0.5, green: 0, blue: 1, alpha: 1)).setStroke()
             r.lineWidth = 2
             r.stroke()
         }
@@ -281,6 +321,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, N
     var versionLabel: NSTextField!
     var updateBtn: NSButton!
     var langPopup: NSPopUpButton!
+    var lookPopup: NSPopUpButton!
     var timer: Timer?
     var lastScan = Date.distantPast
 
@@ -294,7 +335,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, N
         window.title = "SecretBlox (alpha)"
         window.isReleasedWhenClosed = false
         window.delegate = self
+        if galaxyLook { window.appearance = NSAppearance(named: .darkAqua) }   // light text on the galaxy
         root.frame = NSRect(x: 0, y: 0, width: SettingsWindow.W, height: SettingsWindow.H)
+        root.wantsLayer = true
         window.contentView = root
         build()
         (recent, mark) = loadRecent()
@@ -347,6 +390,19 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, N
     }
 
     func group(_ title: String, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) {
+        if galaxyLook {   // a dark see-through panel with a thin lavender edge, its title inside
+            let b = NSBox(frame: NSRect(x: x, y: y - 4, width: w, height: h + 4))
+            b.boxType = .custom
+            b.titlePosition = .noTitle
+            b.fillColor = NSColor(calibratedRed: 0.055, green: 0.02, blue: 0.13, alpha: 0.78)
+            b.borderColor = NSColor(calibratedRed: 0.73, green: 0.55, blue: 1, alpha: 0.5)
+            b.borderWidth = 1
+            b.cornerRadius = 12
+            root.addSubview(b)
+            let t = label(title, x + 14, y + 2, w - 28, 20, bold: true)
+            t.textColor = .white
+            return
+        }
         let b = NSBox(frame: NSRect(x: x, y: y, width: w, height: h))
         b.title = title
         b.titleFont = comicBold
@@ -356,8 +412,13 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, N
 
     func build() {
         let W = SettingsWindow.W, H = SettingsWindow.H
+        if galaxyLook { root.addSubview(GalaxyView(frame: NSRect(x: 0, y: 0, width: W, height: H))) }
         let banner = BannerView(frame: NSRect(x: 0, y: 0, width: W, height: W / 10))
         root.addSubview(banner)
+        if galaxyLook {   // the banner's lower half fades into the galaxy
+            banner.galaxy = Bundle.main.image(forResource: "galaxy")
+            banner.windowSize = NSSize(width: W, height: H)
+        }
         var y = W / 10 + 8
 
         // ---- Play
@@ -415,7 +476,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, N
         let warn = label(T("Beta: con pochi FPS può dare problemi visivi. Consigliati almeno 120 FPS.",
                            "Beta: with low FPS it can glitch the picture. At least 120 FPS recommended."),
                          28, y + 54, lw - 32, 36, wrap: true)
-        warn.textColor = NSColor(calibratedRed: 0.69, green: 0.28, blue: 0, alpha: 1)
+        warn.textColor = galaxyLook ? NSColor(calibratedRed: 1, green: 0.7, blue: 0.42, alpha: 1)
+                                    : NSColor(calibratedRed: 0.69, green: 0.28, blue: 0, alpha: 1)
         _ = label(T("Lunghezza scia", "Trail length"), 28, y + 100, 110)
         slider = NSSlider(value: Double(Settings.amount), minValue: 25, maxValue: 300, target: self, action: #selector(amountChanged))
         slider.numberOfTickMarks = 12
@@ -429,8 +491,16 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, N
         // ---- General and updates (right)
         let rx: CGFloat = 12 + lw + 12, rw = W - 12 - rx
         group(T("Generale", "General"), rx, y, rw, 96)
-        loginCheck = check(T("Avvia all'accesso", "Open at login"), rx + 16, y + 28, rw - 32,
+        loginCheck = check(T("Avvia all'accesso", "Open at login"), rx + 16, y + 28, 200,
                            SMAppServiceIsOn(), #selector(loginToggled))
+        _ = label(T("Aspetto", "Look"), rx + 224, y + 28, 70)
+        lookPopup = NSPopUpButton(frame: NSRect(x: rx + 296, y: y + 22, width: rw - 312, height: 26), pullsDown: false)
+        lookPopup.font = comic
+        lookPopup.addItems(withTitles: [T("Galassia", "Galaxy"), T("Classico", "Classic")])
+        lookPopup.selectItem(at: galaxyLook ? 0 : 1)
+        lookPopup.target = self
+        lookPopup.action = #selector(lookChanged)
+        root.addSubview(lookPopup)
         _ = label(T("Lingua", "Language"), rx + 16, y + 62, 70)
         langPopup = NSPopUpButton(frame: NSRect(x: rx + 90, y: y + 56, width: 220, height: 26), pullsDown: false)
         langPopup.font = comic
@@ -652,6 +722,13 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, N
         let i = langPopup.indexOfSelectedItem
         Settings.language = i <= 0 ? "auto" : langCodes[i - 1]
         app.languageChanged()
+    }
+
+    @objc func lookChanged() {
+        let galaxy = lookPopup.indexOfSelectedItem == 0
+        if galaxy == galaxyLook { return }
+        Settings.d.set(galaxy ? "galaxy" : "classic", forKey: "theme")
+        app.languageChanged()   // the window is built again, in the same place
     }
 
     @objc func updToggled() {

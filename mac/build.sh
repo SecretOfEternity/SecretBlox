@@ -14,6 +14,7 @@ done
 lipo -create build/SecretBlox-arm64 build/SecretBlox-x86_64 -output "$APP/Contents/MacOS/SecretBlox"
 cp Info.plist "$APP/Contents/Info.plist"
 cp ../linux/icone/banner.png "$APP/Contents/Resources/banner.png"
+cp ../linux/icone/galaxy.jpg "$APP/Contents/Resources/galaxy.jpg"
 mkdir -p build/AppIcon.iconset
 for S in 16 32 128 256 512; do
   sips -z $S $S icon_1024.png --out "build/AppIcon.iconset/icon_${S}x${S}.png" >/dev/null

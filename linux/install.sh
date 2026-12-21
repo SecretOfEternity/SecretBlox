@@ -35,6 +35,7 @@ for s in 256 128 64 48 32; do
 done
 install -m 755 "$DIR/uninstall.sh" "$SHARE/secretblox/uninstall.sh"
 install -m 644 "$DIR/icone/banner.png" "$SHARE/secretblox/banner.png"
+install -m 644 "$DIR/icone/galaxy.jpg" "$SHARE/secretblox/galaxy.jpg"
 
 # the settings window (Qt 6): the menu entry opens it; without Qt 6 the entry turns the blur on and off as before
 OPEN="\"$BIN/secretblox\" --toggle"

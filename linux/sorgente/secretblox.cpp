@@ -58,7 +58,7 @@
 #include "proto/xdg-shell-client.h"
 #include "pwcap.h"
 
-#define VERSION "1.11.4 alpha"
+#define VERSION "1.12 alpha"
 #define SB_BUILD 26   // decides which version is newer (the update check compares it with version.txt on GitHub)
 #define BUS_NAME "io.github.secretblox"
 

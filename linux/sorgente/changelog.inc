@@ -2,7 +2,9 @@
 // The update log, one text per language: it, en, ro, es, es-MX, pt, pt-BR, fr, fr-CA (index = language - 1).
 static const char* const kChangelog[9] = {
     // it
-        "1.11.4 alpha  ·  21/12/2026\n"
+        "1.12 alpha  ·  21/12/2026\n"
+        "• Nuovo aspetto \"Galassia\": uno sfondo galattico fisso dietro la finestra, con pannelli scuri e scritte chiare, su Windows, Mac, Linux e Android. Se preferisci la finestra di prima scegli \"Classico\" in Generale, alla voce Aspetto.\n"
+        "• Mac: il banner in cima alla finestra ora è dritto.\n"
         "• Android, col root: \"Limite FPS (prova)\". Scrive 90, 120 o 144 FPS (fin dove arriva il tuo schermo) nelle impostazioni di Roblox, le stesse che usa il menu su PC, senza toccare il gioco. Roblox sul telefono potrebbe ignorarlo e restare a 60; \"Ripristina originali\" rimette il valore di prima.\n"
         "\n"
         "1.11.3 alpha  ·  21/12/2026\n"
@@ -61,7 +63,9 @@ static const char* const kChangelog[9] = {
         "1.0  ·  19/12/2026\n"
         "• La prima versione: motion blur vero per Roblox su Windows, Mac e Linux (Sober), ottimizzazione automatica con le FastFlag permesse, installer, l'icona con la S galattica, compatibile con Froststrap e Bloxstrap.",
     // en
-        "1.11.4 alpha  ·  21/12/2026\n"
+        "1.12 alpha  ·  21/12/2026\n"
+        "• New \"Galaxy\" look: a still galaxy picture behind the window, with dark panels and light text, on Windows, Mac, Linux and Android. If you prefer the old window, pick \"Classic\" in General, under Look.\n"
+        "• Mac: the banner at the top of the window is the right way up now.\n"
         "• Android, with root: \"FPS limit (test)\". It writes 90, 120 or 144 FPS (as far as your screen goes) into Roblox's settings, the same ones the PC menu uses, without touching the game. Roblox on the phone may ignore it and stay at 60; \"Restore originals\" puts the old value back.\n"
         "\n"
         "1.11.3 alpha  ·  21/12/2026\n"
@@ -120,7 +124,9 @@ static const char* const kChangelog[9] = {
         "1.0  ·  19/12/2026\n"
         "• The first version: real motion blur for Roblox on Windows, Mac and Linux (Sober), automatic optimization with allowed FastFlags, an installer, the galaxy S icon, works with Froststrap and Bloxstrap.",
     // ro
-        "1.11.4 alpha  ·  21/12/2026\n"
+        "1.12 alpha  ·  21/12/2026\n"
+        "• Aspect nou \"Galaxie\": o imagine fixă cu o galaxie în spatele ferestrei, cu panouri închise și text deschis, pe Windows, Mac, Linux și Android. Dacă preferi fereastra de dinainte, alege \"Clasic\" în General, la Aspect.\n"
+        "• Mac: bannerul din partea de sus a ferestrei e acum drept.\n"
         "• Android, cu root: \"Limită FPS (test)\". Scrie 90, 120 sau 144 FPS (cât permite ecranul tău) în setările Roblox, aceleași pe care le folosește meniul pe PC, fără să atingă jocul. Roblox pe telefon o poate ignora și rămâne la 60; \"Restaurează originalele\" pune la loc valoarea de dinainte.\n"
         "\n"
         "1.11.3 alpha  ·  21/12/2026\n"
@@ -179,7 +185,9 @@ static const char* const kChangelog[9] = {
         "1.0  ·  19/12/2026\n"
         "• Prima versiune: motion blur adevărat pentru Roblox pe Windows, Mac și Linux (Sober), optimizare automată cu FastFlag-uri permise, program de instalare, pictograma cu S-ul galactic, merge cu Froststrap și Bloxstrap.",
     // es
-        "1.11.4 alpha  ·  21/12/2026\n"
+        "1.12 alpha  ·  21/12/2026\n"
+        "• Nuevo aspecto \"Galaxia\": una imagen fija de una galaxia detrás de la ventana, con paneles oscuros y texto claro, en Windows, Mac, Linux y Android. Si prefieres la ventana de antes, elige \"Clásico\" en General, en Aspecto.\n"
+        "• Mac: el banner de arriba de la ventana ya está derecho.\n"
         "• Android, con root: \"Límite de FPS (prueba)\". Escribe 90, 120 o 144 FPS (hasta donde llegue tu pantalla) en los ajustes de Roblox, los mismos que usa el menú en el PC, sin tocar el juego. Roblox en el teléfono puede ignorarlo y quedarse en 60; \"Restaurar originales\" vuelve a poner el valor de antes.\n"
         "\n"
         "1.11.3 alpha  ·  21/12/2026\n"
@@ -238,7 +246,9 @@ static const char* const kChangelog[9] = {
         "1.0  ·  19/12/2026\n"
         "• La primera versión: motion blur de verdad para Roblox en Windows, Mac y Linux (Sober), optimización automática con FastFlags permitidas, instalador, el icono con la S galáctica, compatible con Froststrap y Bloxstrap.",
     // mx
-        "1.11.4 alpha  ·  21/12/2026\n"
+        "1.12 alpha  ·  21/12/2026\n"
+        "• Nuevo aspecto \"Galaxia\": una imagen fija de una galaxia detrás de la ventana, con paneles oscuros y texto claro, en Windows, Mac, Linux y Android. Si prefieres la ventana de antes, elige \"Clásico\" en General, en Aspecto.\n"
+        "• Mac: el banner de arriba de la ventana ya está derecho.\n"
         "• Android, con root: \"Límite de FPS (prueba)\". Escribe 90, 120 o 144 FPS (hasta donde llegue tu pantalla) en la configuración de Roblox, la misma que usa el menú en la PC, sin tocar el juego. Roblox en el celular puede ignorarlo y quedarse en 60; \"Restaurar originales\" vuelve a poner el valor de antes.\n"
         "\n"
         "1.11.3 alpha  ·  21/12/2026\n"
@@ -297,7 +307,9 @@ static const char* const kChangelog[9] = {
         "1.0  ·  19/12/2026\n"
         "• La primera versión: motion blur de verdad para Roblox en Windows, Mac y Linux (Sober), optimización automática con FastFlags permitidas, instalador, el icono con la S galáctica, compatible con Froststrap y Bloxstrap.",
     // pt
-        "1.11.4 alpha  ·  21/12/2026\n"
+        "1.12 alpha  ·  21/12/2026\n"
+        "• Novo aspeto \"Galáxia\": uma imagem fixa de uma galáxia atrás da janela, com painéis escuros e texto claro, no Windows, Mac, Linux e Android. Se preferires a janela de antes, escolhe \"Clássico\" em Geral, em Aspeto.\n"
+        "• Mac: o banner no topo da janela já está direito.\n"
         "• Android, com root: \"Limite de FPS (teste)\". Escreve 90, 120 ou 144 FPS (até onde o teu ecrã chega) nas definições do Roblox, as mesmas que o menu usa no PC, sem mexer no jogo. O Roblox no telemóvel pode ignorá-lo e ficar nos 60; \"Repor originais\" volta a pôr o valor de antes.\n"
         "\n"
         "1.11.3 alpha  ·  21/12/2026\n"
@@ -356,7 +368,9 @@ static const char* const kChangelog[9] = {
         "1.0  ·  19/12/2026\n"
         "• A primeira versão: motion blur a sério para o Roblox no Windows, Mac e Linux (Sober), otimização automática com FastFlags permitidas, instalador, o ícone com o S galáctico, compatível com Froststrap e Bloxstrap.",
     // br
-        "1.11.4 alpha  ·  21/12/2026\n"
+        "1.12 alpha  ·  21/12/2026\n"
+        "• Nova aparência \"Galáxia\": uma imagem fixa de uma galáxia atrás da janela, com painéis escuros e texto claro, no Windows, Mac, Linux e Android. Se preferir a janela de antes, escolha \"Clássico\" em Geral, em Aparência.\n"
+        "• Mac: o banner no topo da janela agora está do lado certo.\n"
         "• Android, com root: \"Limite de FPS (teste)\". Grava 90, 120 ou 144 FPS (até onde sua tela chega) nas configurações do Roblox, as mesmas que o menu usa no PC, sem mexer no jogo. O Roblox no celular pode ignorar e ficar em 60; \"Restaurar originais\" volta o valor de antes.\n"
         "\n"
         "1.11.3 alpha  ·  21/12/2026\n"
@@ -415,7 +429,9 @@ static const char* const kChangelog[9] = {
         "1.0  ·  19/12/2026\n"
         "• A primeira versão: motion blur de verdade para o Roblox no Windows, Mac e Linux (Sober), otimização automática com FastFlags permitidas, instalador, o ícone com o S galáctico, compatível com Froststrap e Bloxstrap.",
     // fr
-        "1.11.4 alpha  ·  21/12/2026\n"
+        "1.12 alpha  ·  21/12/2026\n"
+        "• Nouvelle apparence « Galaxie » : une image fixe de galaxie derrière la fenêtre, avec des panneaux sombres et du texte clair, sur Windows, Mac, Linux et Android. Si tu préfères l'ancienne fenêtre, choisis « Classique » dans Général, à Apparence.\n"
+        "• Mac : la bannière en haut de la fenêtre est maintenant à l'endroit.\n"
         "• Android, avec le root : « Limite de FPS (essai) ». Écrit 90, 120 ou 144 FPS (jusqu'où va ton écran) dans les réglages de Roblox, les mêmes que le menu sur PC, sans toucher au jeu. Roblox sur le téléphone peut l'ignorer et rester à 60 ; « Restaurer l'original » remet la valeur d'avant.\n"
         "\n"
         "1.11.3 alpha  ·  21/12/2026\n"
@@ -474,7 +490,9 @@ static const char* const kChangelog[9] = {
         "1.0  ·  19/12/2026\n"
         "• La première version : un vrai motion blur pour Roblox sur Windows, Mac et Linux (Sober), optimisation automatique avec les FastFlags autorisées, un installateur, l'icône au S galactique, compatible avec Froststrap et Bloxstrap.",
     // ca
-        "1.11.4 alpha  ·  21/12/2026\n"
+        "1.12 alpha  ·  21/12/2026\n"
+        "• Nouvelle apparence « Galaxie » : une image fixe de galaxie derrière la fenêtre, avec des panneaux sombres et du texte clair, sur Windows, Mac, Linux et Android. Si tu préfères l'ancienne fenêtre, choisis « Classique » dans Général, à Apparence.\n"
+        "• Mac : la bannière en haut de la fenêtre est maintenant à l'endroit.\n"
         "• Android, avec le root : « Limite de FPS (essai) ». Écrit 90, 120 ou 144 FPS (jusqu'où va ton écran) dans les réglages de Roblox, les mêmes que le menu sur PC, sans toucher au jeu. Roblox sur le téléphone peut l'ignorer et rester à 60 ; « Restaurer l'original » remet la valeur d'avant.\n"
         "\n"
         "1.11.3 alpha  ·  21/12/2026\n"

@@ -19,7 +19,7 @@
 #include <unordered_map>
 #include <vector>
 
-#define VERSION "1.11.4 alpha"
+#define VERSION "1.12 alpha"
 #define SB_BUILD 26
 
 // ---------------------------------------------------------------- language (the same table as the program)
@@ -314,8 +314,9 @@ static QString ChangesHtml() {
 }
 static QDialog* ShowChanges(QWidget* parent) {
     MarkChangesSeen();
-    auto* d = new QDialog(parent);
+    auto* d = new QDialog(nullptr);   // not a child: the window's galaxy style stays out of it
     d->setAttribute(Qt::WA_DeleteOnClose);
+    d->setWindowIcon(parent->windowIcon());
     d->setWindowTitle("SecretBlox: " + QT("cronologia degli aggiornamenti", "update log"));
     auto* v = new QVBoxLayout(d);
     v->setContentsMargins(16, 14, 16, 14);
@@ -340,9 +341,108 @@ static QDialog* ShowChanges(QWidget* parent) {
     row->addWidget(close);
     v->addLayout(row);
     d->resize(700, 640);
+    d->move(parent->geometry().center() - QPoint(350, 320));
     d->show();
     close->setFocus();
     return d;
+}
+
+// ---------------------------------------------------------------- the look: galaxy (a still picture behind the window,
+// dark see-through panels, light text) or classic (the system's look). Kept in ~/.local/share/secretblox/gui.ini.
+static bool g_galaxy = true;
+static QString GuiIniPath() { return DataDir() + "/gui.ini"; }
+static void LoadLook() {
+    QSettings s(GuiIniPath(), QSettings::IniFormat);
+    g_galaxy = s.value("theme", "galaxy").toString() != "classic";
+}
+static void SaveLook(bool galaxy) {
+    QDir().mkpath(DataDir());
+    QSettings s(GuiIniPath(), QSettings::IniFormat);
+    s.setValue("theme", galaxy ? "galaxy" : "classic");
+}
+static QImage LoadArt(const QString& name) {   // installed next to the banner, or next to the program
+    QImage img(DataDir() + "/" + name);
+    if (img.isNull()) img.load(QCoreApplication::applicationDirPath() + "/icone/" + name);
+    if (img.isNull()) img.load(QCoreApplication::applicationDirPath() + "/../icone/" + name);
+    return img;
+}
+static const char* kGalaxyStyle = R"(
+#sbWindow { color: #efe8ff; }
+#sbWindow QLabel, #sbWindow QCheckBox { color: #efe8ff; background: transparent; }
+#sbWindow QGroupBox {
+    color: #ffffff; font-weight: bold;
+    background: rgba(14, 5, 34, 200); border: 1px solid rgba(185, 140, 255, 120); border-radius: 12px;
+    margin-top: 0px; padding: 30px 6px 6px 6px;
+}
+#sbWindow QGroupBox::title { subcontrol-origin: padding; subcontrol-position: top left; left: 14px; top: 8px; }
+#sbWindow QPushButton {
+    color: #ffffff; background: rgba(255, 255, 255, 26); border: 1px solid rgba(195, 160, 255, 150);
+    border-radius: 8px; padding: 5px 14px;
+}
+#sbWindow QPushButton:hover { background: rgba(170, 110, 255, 70); }
+#sbWindow QPushButton:pressed { background: rgba(127, 0, 255, 140); }
+#sbWindow QPushButton:disabled { color: rgba(255, 255, 255, 90); border-color: rgba(195, 160, 255, 60); }
+#sbWindow QPushButton[main="true"] { background: #7f00ff; border-color: #b388ff; }
+#sbWindow QPushButton[main="true"]:hover { background: #9333ff; }
+#sbWindow QPushButton[main="true"]:disabled { background: rgba(127, 0, 255, 80); }
+#sbWindow QComboBox {
+    color: #ffffff; background: rgba(8, 3, 22, 210); border: 1px solid rgba(195, 160, 255, 150);
+    border-radius: 6px; padding: 3px 8px;
+}
+#sbWindow QComboBox::drop-down { border: none; width: 22px; }
+#sbWindow QComboBox::down-arrow { image: url(@ARROW@); width: 10px; height: 6px; }
+#sbWindow QComboBox QAbstractItemView {
+    color: #ffffff; background: #1b0b35; selection-background-color: #7f00ff; border: 1px solid #5c2fa8;
+}
+#sbWindow QTreeWidget {
+    color: #ffffff; background: rgba(8, 3, 22, 210); border: 1px solid rgba(195, 160, 255, 120); border-radius: 6px;
+    selection-background-color: #7f00ff;
+}
+#sbWindow QHeaderView::section {
+    color: #ffffff; background: rgba(90, 40, 160, 200); border: none; padding: 4px 6px;
+}
+#sbWindow QCheckBox::indicator {
+    width: 15px; height: 15px; border: 1px solid #c9a8ff; border-radius: 4px; background: rgba(8, 3, 22, 200);
+}
+#sbWindow QCheckBox::indicator:checked { background: #7f00ff; image: url(@CHECK@); border-color: #e2d0ff; }
+#sbWindow QSlider::groove:horizontal { height: 4px; background: rgba(255, 255, 255, 70); border-radius: 2px; }
+#sbWindow QSlider::sub-page:horizontal { background: #9b4dff; border-radius: 2px; }
+#sbWindow QSlider::handle:horizontal {
+    width: 14px; margin: -6px 0; border-radius: 7px; background: #e9ddff; border: 1px solid #7f00ff;
+}
+)";
+
+// The style sheet with its two little pictures (the combo boxes' arrow and the check mark), drawn once at 4x into
+// ~/.local/share/secretblox/ui so they stay sharp on any screen.
+static QString GalaxyStyle() {
+    QString dir = DataDir() + "/ui";
+    QDir().mkpath(dir);
+    QString arrow = dir + "/arrow.png", check = dir + "/check.png";
+    if (!QFile::exists(arrow)) {
+        QImage a(40, 24, QImage::Format_ARGB32_Premultiplied);
+        a.fill(Qt::transparent);
+        QPainter p(&a);
+        p.setRenderHint(QPainter::Antialiasing);
+        QPainterPath t;
+        t.moveTo(2, 3);
+        t.lineTo(38, 3);
+        t.lineTo(20, 22);
+        t.closeSubpath();
+        p.fillPath(t, QColor(222, 205, 255));
+        p.end();
+        a.save(arrow);
+    }
+    if (!QFile::exists(check)) {
+        QImage c(60, 60, QImage::Format_ARGB32_Premultiplied);
+        c.fill(Qt::transparent);
+        QPainter p(&c);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(QPen(Qt::white, 8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.drawPolyline(QPolygonF({QPointF(13, 31), QPointF(25, 43), QPointF(47, 17)}));
+        p.end();
+        c.save(check);
+    }
+    return QString(kGalaxyStyle).replace("@ARROW@", arrow).replace("@CHECK@", check);
 }
 
 // ---------------------------------------------------------------- widgets
@@ -350,9 +450,7 @@ class Banner : public QWidget {
   public:
     QImage img;
     explicit Banner(QWidget* p) : QWidget(p) {
-        img.load(DataDir() + "/banner.png");
-        if (img.isNull()) img.load(QCoreApplication::applicationDirPath() + "/icone/banner.png");
-        if (img.isNull()) img.load(QCoreApplication::applicationDirPath() + "/../icone/banner.png");
+        img = LoadArt("banner.png");
         setMinimumHeight(84);
         setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     }
@@ -364,7 +462,21 @@ class Banner : public QWidget {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
         p.setRenderHint(QPainter::SmoothPixmapTransform);
-        if (!img.isNull()) {   // the picture fills the width; cut at the bottom if the banner is lower
+        if (!img.isNull() && g_galaxy) {   // over the galaxy: the bottom of the picture fades into it
+            QRect src(0, 0, img.width(), std::min(img.height(), img.width() * height() / width()));
+            QImage part(size(), QImage::Format_ARGB32_Premultiplied);
+            part.fill(Qt::transparent);
+            QPainter q(&part);
+            q.setRenderHint(QPainter::SmoothPixmapTransform);
+            q.drawImage(rect(), img, src);
+            q.setCompositionMode(QPainter::CompositionMode_DestinationIn);
+            QLinearGradient fade(0, height() * 0.55, 0, height());
+            fade.setColorAt(0, QColor(0, 0, 0, 255));
+            fade.setColorAt(1, QColor(0, 0, 0, 0));
+            q.fillRect(rect(), fade);
+            q.end();
+            p.drawImage(0, 0, part);
+        } else if (!img.isNull()) {   // the picture fills the width; cut at the bottom if the banner is lower
             QRect src(0, 0, img.width(), std::min(img.height(), img.width() * height() / width()));
             p.drawImage(rect(), img, src);
         } else {
@@ -467,9 +579,35 @@ class Window : public QWidget {
     QLabel* optStatus = nullptr;
     QLabel* hw = nullptr;
     QTimer statusTimer, updTimer;
+    QImage galaxy;
+    QPixmap galaxyScaled;
+
+    void paintEvent(QPaintEvent*) override {   // galaxy look: the picture fills the window (cut, never stretched)
+        if (!g_galaxy) return;
+        QPainter p(this);
+        if (galaxy.isNull()) {
+            p.fillRect(rect(), QColor(20, 6, 40));
+            return;
+        }
+        QSize want = size() * devicePixelRatioF();
+        if (galaxyScaled.size() != want) {
+            QImage cover = galaxy.scaled(want, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+            cover = cover.copy((cover.width() - want.width()) / 2, (cover.height() - want.height()) / 2, want.width(),
+                               want.height());
+            galaxyScaled = QPixmap::fromImage(cover);
+            galaxyScaled.setDevicePixelRatio(devicePixelRatioF());
+        }
+        p.drawPixmap(0, 0, galaxyScaled);
+    }
 
     Window() {
         setWindowTitle("SecretBlox (alpha)");
+        setObjectName("sbWindow");
+        LoadLook();
+        if (g_galaxy) {
+            galaxy = LoadArt("galaxy.jpg");
+            setStyleSheet(GalaxyStyle());
+        }
         QIcon icon = QIcon::fromTheme("secretblox");
         if (icon.isNull()) icon = QIcon(Home() + "/.local/share/icons/hicolor/256x256/apps/secretblox.png");
         setWindowIcon(icon);
@@ -524,6 +662,7 @@ class Window : public QWidget {
         QFont b = updateBtn->font();
         b.setBold(true);
         updateBtn->setFont(b);
+        updateBtn->setProperty("main", true);
         updateBtn->hide();
         connect(updateBtn, &QPushButton::clicked, this, [this] { startUpdate(); });
         auto* changes = new QPushButton(QT("Novità", "What's new"));
@@ -579,8 +718,12 @@ class Window : public QWidget {
             t->setIconSize(QSize(72, 72));
             t->setFixedSize(96, 128);
             t->setAutoRaise(true);
-            t->setStyleSheet("QToolButton{border-radius:10px;padding:4px;} QToolButton:checked{background:#f3ecff;"
-                             "border:2px solid #7f00ff;font-weight:bold;}");
+            t->setStyleSheet(g_galaxy ? "QToolButton{border-radius:10px;padding:4px;color:#efe8ff;background:transparent;}"
+                                        "QToolButton:hover{background:rgba(170,110,255,50);}"
+                                        "QToolButton:checked{background:rgba(127,0,255,110);border:2px solid #b388ff;"
+                                        "font-weight:bold;color:#ffffff;}"
+                                      : "QToolButton{border-radius:10px;padding:4px;} QToolButton:checked{background:#f3ecff;"
+                                        "border:2px solid #7f00ff;font-weight:bold;}");
             t->onDouble = [this, i] { if (i < (int)recent.size()) play(i, false); };
             tileGroup->addButton(t, i);
             tiles << t;
@@ -600,6 +743,7 @@ class Window : public QWidget {
         QFont b = playBtn->font();
         b.setBold(true);
         playBtn->setFont(b);
+        playBtn->setProperty("main", true);
         rejoinBtn = new QPushButton(QT("Ultimo server", "Last server"));
         Plain(rejoinBtn);
         lastPlayed = Text("");
@@ -665,7 +809,7 @@ class Window : public QWidget {
         v->addWidget(blurOn);
         auto* warn = Text(QT("Beta: con pochi FPS può dare problemi visivi. Consigliati almeno 120 FPS.",
                              "Beta: with low FPS it can glitch the picture. At least 120 FPS recommended."));
-        warn->setStyleSheet("color:#b04800;");
+        warn->setStyleSheet(g_galaxy ? "color:#ffb36b;" : "color:#b04800;");
         v->addWidget(warn);
         auto* row = new QHBoxLayout();
         auto* lab = Text(QT("Lunghezza scia", "Trail length"));
@@ -728,6 +872,23 @@ class Window : public QWidget {
         row->addWidget(l);
         row->addWidget(langCombo, 1);
         v->addLayout(row);
+        auto* lrow = new QHBoxLayout();
+        auto* ll = Text(QT("Aspetto", "Look"));
+        ll->setWordWrap(false);
+        auto* look = new QComboBox();
+        Plain(look);
+        look->addItems({QT("Galassia", "Galaxy"), QT("Classico", "Classic")});
+        look->setCurrentIndex(g_galaxy ? 0 : 1);
+        connect(look, QOverload<int>::of(&QComboBox::activated), this, [this](int i) {
+            if ((i == 0) == g_galaxy) return;
+            SaveLook(i == 0);
+            QTimer::singleShot(100, this, [this] { reopen(); });
+        });
+        l->setMinimumWidth(std::max(l->sizeHint().width(), ll->sizeHint().width()));
+        ll->setMinimumWidth(l->minimumWidth());
+        lrow->addWidget(ll);
+        lrow->addWidget(look, 1);
+        v->addLayout(lrow);
         return g;
     }
 

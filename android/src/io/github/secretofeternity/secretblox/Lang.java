@@ -21,6 +21,7 @@ final class Lang {
         put("Automatic (%s)", "Automat (%s)", "Automático (%s)", null, "Automático (%s)", null, "Automatique (%s)", null);
         put("Balanced", "Echilibrat", "Equilibrado", null, "Equilibrado", null, "Équilibré", null);
         put("Cancel", "Anulează", "Cancelar", null, "Cancelar", null, "Annuler", null);
+        put("Classic", "Clasic", "Clásico", null, "Clássico", null, "Classique", null);
         put("Close", "Închide", "Cerrar", null, "Fechar", null, "Fermer", null);
         put("Close Roblox", "Închide Roblox", "Cerrar Roblox", null, "Fechar o Roblox", null, "Fermer Roblox", null);
         put("Could not write Roblox's FastFlags.", "Nu am putut scrie FastFlag-urile Roblox.", "No he podido escribir las FastFlags de Roblox.", "No pude escribir las FastFlags de Roblox.", "Não consegui escrever as FastFlags do Roblox.", null, "Impossible d'écrire les FastFlags de Roblox.", null);
@@ -36,6 +37,7 @@ final class Lang {
         put("FPS limit: already Roblox's own.", "Limită FPS: este deja cea a Roblox.", "Límite de FPS: ya es el de Roblox.", null, "Limite de FPS: já é o do Roblox.", null, "Limite de FPS : c'est déjà celle de Roblox.", null);
         put("Far (+detail)", "Departe (+detalii)", "Lejos (+detalle)", null, "Longe (+detalhe)", null, "Loin (+détails)", null);
         put("Fewest players", "Cei mai puțini jucători", "Menos jugadores", null, "Menos jogadores", null, "Moins de joueurs", null);
+        put("Galaxy", "Galaxie", "Galaxia", null, "Galáxia", null, "Galaxie", null);
         put("Game %lld", "Joc %lld", "Juego %lld", null, "Jogo %lld", null, "Jeu %lld", null);
         put("Game link or number", "Linkul sau numărul jocului", "Enlace o número del juego", null, "Link ou número do jogo", null, "Lien ou numéro du jeu", null);
         put("General", "General", "General", null, "Geral", null, "Général", null);
@@ -50,6 +52,7 @@ final class Lang {
         put("Leave Roblox alone", "Nu modifica Roblox", "No modificar Roblox", null, "Não modificar o Roblox", null, "Ne pas modifier Roblox", null);
         put("Like Roblox (60)", "Ca Roblox (60)", "Como Roblox (60)", null, "Como o Roblox (60)", null, "Comme Roblox (60)", null);
         put("Like the phone", "Ca telefonul", "Como el teléfono", "Como el celular", "Como o telemóvel", "Como o celular", "Comme le téléphone", null);
+        put("Look", "Aspect", "Aspecto", null, "Aspeto", "Aparência", "Apparence", null);
         put("Looking for servers...", "Caut serverele...", "Buscando servidores...", null, "A procurar servidores...", "Procurando servidores...", "Recherche des serveurs...", null);
         put("Looking for the game...", "Caut jocul...", "Buscando el juego...", null, "A procurar o jogo...", "Procurando o jogo...", "Recherche du jeu...", null);
         put("Low", "Scăzute", "Bajas", null, "Baixas", null, "Basses", null);

@@ -1617,3 +1617,22 @@ es: Límite de FPS original de Roblox restaurado.
 pt: Limite de FPS original do Roblox reposto.
 br: Limite de FPS original do Roblox restaurado.
 fr: Limite de FPS d'origine de Roblox restaurée.
+
+en: Look
+ro: Aspect
+es: Aspecto
+pt: Aspeto
+br: Aparência
+fr: Apparence
+
+en: Galaxy
+ro: Galaxie
+es: Galaxia
+pt: Galáxia
+fr: Galaxie
+
+en: Classic
+ro: Clasic
+es: Clásico
+pt: Clássico
+fr: Classique

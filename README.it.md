@@ -4,7 +4,7 @@
 
 <h1 align="center">SecretBlox <sup>alpha</sup></h1>
 
-<p align="center"><b>Alpha (1.11.4):</b> funziona, ma è ancora in prova. <b>Il motion blur è in beta</b> ed è spento finché non lo accendi tu: con pochi FPS può dare problemi visivi, quindi si consigliano <b>almeno 120 FPS</b>. Su Windows e Mac viene disegnato con un fotogramma di ritardo: sotto i 110 FPS circa la scia si accorcia da sola, e sotto i 50 sparisce.</p>
+<p align="center"><b>Alpha (1.12):</b> funziona, ma è ancora in prova. <b>Il motion blur è in beta</b> ed è spento finché non lo accendi tu: con pochi FPS può dare problemi visivi, quindi si consigliano <b>almeno 120 FPS</b>. Su Windows e Mac viene disegnato con un fotogramma di ritardo: sotto i 110 FPS circa la scia si accorcia da sola, e sotto i 50 sparisce.</p>
 
 <p align="center">
   Launcher, scelta dei server, motion blur (beta) e ottimizzazione automatica per Roblox: Windows, Mac, Linux e Android.<br>
@@ -28,6 +28,8 @@
 - **Più scelte di ottimizzazione** (Windows e Linux, dalla 1.9): oltre al profilo puoi scegliere dettaglio grafico, texture, anti-aliasing, erba, distanza dei dettagli, luci più semplici, cielo semplice, motore grafico e, su Windows, il limite di FPS di Roblox e la scheda video veloce sui portatili che ne hanno due.
 - **Aggiornamenti automatici** (dalla 1.9): SecretBlox ti avvisa quando esce una nuova versione e ti dice cosa c'è di nuovo (dalla 1.11 controlla ogni mezz'ora e ogni volta che lo apri). Su Windows la installi con un clic e le tue impostazioni restano; su Linux è una voce del menu; su Mac il menu apre il nuovo download.
 - **Launcher** (Windows dalla 1.10, Mac, Linux e Android dalla 1.11): gli ultimi giochi a cui hai giocato, con le loro icone prese da Roblox. Con un clic ci rientri, "Ultimo server" ti riporta nel server dov'eri, e la lista dei server pubblici (giocatori, ping medio, FPS) ti fa scegliere dove entrare. Legge i diari di Roblox (su Android i giochi li aggiungi col loro link, o con "Condividi" da Roblox) e le pagine pubbliche di Roblox: non fa mai il login e non tocca il tuo account.
+- **Due aspetti** (dalla 1.12): *Galassia*, uno sfondo galattico fisso dietro la finestra con pannelli scuri, oppure *Classico*, la finestra com'era prima. Si sceglie in Generale, alla voce Aspetto.
+- **Cronologia degli aggiornamenti** (dalla 1.11.3): tutte le versioni dalla 1.0 sono dentro SecretBlox ("Novità") e in [CHANGELOG.it.md](CHANGELOG.it.md).
 - **9 lingue**: italiano, inglese, rumeno, spagnolo (Spagna e Messico), portoghese (Portogallo e Brasile), francese (Francia e Canada). Segue la lingua del sistema, e la puoi cambiare nelle impostazioni.
 
 | | Windows | Mac | Linux | Android |

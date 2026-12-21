@@ -14,7 +14,7 @@ import ServiceManagement
 
 let robloxBundleIDs: Set<String> = ["com.roblox.RobloxPlayer"]
 let sbBuild = 26              // decides which version is newer (compared with version.txt on GitHub)
-let sbVersion = "1.11.4 alpha"
+let sbVersion = "1.12 alpha"
 let updInfoURL = URL(string: "https://github.com/SecretOfEternity/SecretBlox/releases/latest/download/version.txt")!
 let updZipURL = URL(string: "https://github.com/SecretOfEternity/SecretBlox/releases/latest/download/SecretBlox-Mac.zip")!
 let maxCaptureSide: CGFloat = 2560

@@ -4,7 +4,7 @@
 
 <h1 align="center">SecretBlox <sup>alpha</sup></h1>
 
-<p align="center"><b>Alpha (1.11.4):</b> it works, but it is still being tested. <b>The motion blur is a beta</b> and is off until you turn it on: with a low frame rate it can glitch the picture, so <b>at least 120 FPS</b> is recommended. On Windows and Mac it is drawn one picture late: below about 110 FPS the trail gets shorter by itself, and under 50 FPS it fades out.</p>
+<p align="center"><b>Alpha (1.12):</b> it works, but it is still being tested. <b>The motion blur is a beta</b> and is off until you turn it on: with a low frame rate it can glitch the picture, so <b>at least 120 FPS</b> is recommended. On Windows and Mac it is drawn one picture late: below about 110 FPS the trail gets shorter by itself, and under 50 FPS it fades out.</p>
 
 <p align="center">
   Launcher, server picker, motion blur (beta) and automatic optimization for Roblox: Windows, Mac, Linux and Android.<br>
@@ -28,6 +28,8 @@
 - **More optimization choices** (Windows and Linux, since 1.9): on top of the profile you can choose graphics detail, textures, anti-aliasing, grass, detail distance, simpler lighting, plain sky, graphics engine and, on Windows, Roblox's frame rate limit and the fast graphics card on laptops with two.
 - **Automatic updates** (since 1.9): SecretBlox tells you when a new version is out, and what is new in it (since 1.11 it checks every half hour and whenever you open it). On Windows one click installs it and keeps your settings; on Linux it is one entry in the menu; on Mac the menu opens the new download.
 - **Launcher** (Windows since 1.10, Mac, Linux and Android since 1.11): the last games you played, with their icons from Roblox. One click plays again, "Last server" takes you back to the server you were in, and the list of public servers (players, average ping, FPS) lets you pick one. It reads Roblox's own logs (on Android you add games with their link, or "Share" them from Roblox) and Roblox's public web pages: it never logs in or touches your account.
+- **Two looks** (since 1.12): *Galaxy*, a still galaxy picture behind the window with dark panels, or *Classic*, the window as it was before. Choose it in General, under Look.
+- **Update log** (since 1.11.3): every version from 1.0 is inside SecretBlox ("What's new") and in [CHANGELOG.md](CHANGELOG.md).
 - **9 languages**: Italian, English, Romanian, Spanish (Spain and Mexico), Portuguese (Portugal and Brazil), French (France and Canada). It follows your system's language, and you can change it in the settings.
 
 | | Windows | Mac | Linux | Android |

@@ -21,10 +21,14 @@ import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
+import android.graphics.LinearGradient;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
 import android.graphics.Path;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -78,9 +82,41 @@ import java.util.regex.Pattern;
 
 public class MainActivity extends Activity {
     static final int BUILD = 26;
-    static final String VERSION = "1.11.4 alpha";
+    static final String VERSION = "1.12 alpha";
     static final String RELEASE = "https://github.com/SecretOfEternity/SecretBlox/releases/latest/download/";
-    static final int PURPLE = 0xFF7F00FF, LILAC = 0xFFF3ECFF, ORANGE = 0xFFB04800, PAGE = 0xFFF6F3FB;
+    static final int PURPLE = 0xFF7F00FF, LILAC = 0xFFF3ECFF, PAGE = 0xFFF6F3FB;
+    // The look: galaxy (a still picture behind the page, dark see-through cards, light text) or classic (light)
+    boolean galaxy = true;
+    int INK, DIM, ORANGE, CARD, CARD_EDGE, BTN, BTN_EDGE, ROW_A, ROW_B, TILE_SEL;
+
+    void pickLook() {
+        galaxy = !"classic".equals(prefs.getString("theme", "galaxy"));
+        INK = galaxy ? 0xFFEFE8FF : 0xFF1E1530;
+        DIM = galaxy ? 0xFFB9ABD8 : 0xFF6A5F80;
+        ORANGE = galaxy ? 0xFFFFB36B : 0xFFB04800;
+        CARD = galaxy ? 0xC70E0522 : Color.WHITE;
+        CARD_EDGE = galaxy ? 0x80B98CFF : 0xFFE2DBEF;
+        BTN = galaxy ? 0x26FFFFFF : Color.WHITE;
+        BTN_EDGE = galaxy ? 0x96C3A0FF : 0xFFCFC6E0;
+        ROW_A = galaxy ? 0x24FFFFFF : 0xFFF8F5FD;
+        ROW_B = galaxy ? 0x10FFFFFF : Color.WHITE;
+        TILE_SEL = galaxy ? 0x707F00FF : LILAC;
+    }
+
+    // the banner over the galaxy: its lower half fades into the picture behind
+    static final class FadeImage extends ImageView {
+        FadeImage(Context c) { super(c); }
+        @Override
+        protected void onDraw(Canvas canvas) {
+            int saved = canvas.saveLayer(0, 0, getWidth(), getHeight(), null);
+            super.onDraw(canvas);
+            Paint p = new Paint();
+            p.setShader(new LinearGradient(0, getHeight() * 0.55f, 0, getHeight(), 0xFF000000, 0x00000000, Shader.TileMode.CLAMP));
+            p.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
+            canvas.drawRect(0, 0, getWidth(), getHeight(), p);
+            canvas.restoreToCount(saved);
+        }
+    }
 
     // ---- language: Italian and English are in the code, the others in Lang (written by i18n/make.py)
     static final String[] LANG_CODES = {"auto", "it", "en", "ro", "es", "es-MX", "pt", "pt-BR", "fr", "fr-CA"};
@@ -165,8 +201,11 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onCreate(Bundle saved) {
-        super.onCreate(saved);
         prefs = getSharedPreferences("secretblox", MODE_PRIVATE);
+        pickLook();
+        // galaxy: Android's dark look, so its own parts (dialogs, check boxes, lists) have light text too
+        setTheme(galaxy ? android.R.style.Theme_Material_NoActionBar : android.R.style.Theme_Material_Light_NoActionBar);
+        super.onCreate(saved);
         boolean usedBefore = !prefs.getAll().isEmpty();
         lang = langFromCode(prefs.getString("language", "auto"));
         if (lang == 0) lang = langFromCode(Locale.getDefault().toString());
@@ -216,7 +255,7 @@ public class MainActivity extends Activity {
         t.setText(s);
         t.setTextSize(sp);
         t.setTypeface(bold ? comicBold : comic);
-        t.setTextColor(0xFF1E1530);
+        t.setTextColor(INK);
         return t;
     }
 
@@ -228,10 +267,10 @@ public class MainActivity extends Activity {
         b.setTextSize(15);
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(10));
-        bg.setColor(main ? PURPLE : Color.WHITE);
-        bg.setStroke(dp(1), main ? PURPLE : 0xFFCFC6E0);
+        bg.setColor(main ? PURPLE : BTN);
+        bg.setStroke(dp(1), main ? (galaxy ? 0xFFB388FF : PURPLE) : BTN_EDGE);
         b.setBackground(bg);
-        b.setTextColor(main ? Color.WHITE : 0xFF1E1530);
+        b.setTextColor(main ? Color.WHITE : INK);
         b.setPadding(dp(14), 0, dp(14), 0);
         b.setMinHeight(dp(42));
         return b;
@@ -242,8 +281,8 @@ public class MainActivity extends Activity {
         c.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(14));
-        bg.setColor(Color.WHITE);
-        bg.setStroke(dp(1), 0xFFE2DBEF);
+        bg.setColor(CARD);
+        bg.setStroke(dp(1), CARD_EDGE);
         c.setBackground(bg);
         c.setPadding(dp(14), dp(12), dp(14), dp(14));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -293,8 +332,19 @@ public class MainActivity extends Activity {
     // ---- the screen
     void build() {
         getWindow().setStatusBarColor(0xFF1E0838);
+        if (galaxy) getWindow().setNavigationBarColor(0xFF12062A);
         ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(PAGE);
+        FrameLayout screen = new FrameLayout(this);   // galaxy: the picture stays still behind the scrolling page
+        if (galaxy) {
+            ImageView sky = new ImageView(this);
+            sky.setImageResource(getResources().getIdentifier("galaxy_tall", "drawable", getPackageName()));
+            sky.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            screen.setBackgroundColor(0xFF14062A);
+            screen.addView(sky, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        } else {
+            scroll.setBackgroundColor(PAGE);
+        }
+        screen.addView(scroll, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setPadding(0, 0, 0, dp(24));
@@ -302,7 +352,7 @@ public class MainActivity extends Activity {
 
         // banner: the galaxy picture with the name on it
         FrameLayout banner = new FrameLayout(this);
-        ImageView bimg = new ImageView(this);
+        ImageView bimg = galaxy ? new FadeImage(this) : new ImageView(this);
         bimg.setImageResource(getResources().getIdentifier("banner", "drawable", getPackageName()));
         bimg.setScaleType(ImageView.ScaleType.CENTER_CROP);
         banner.addView(bimg, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(96)));
@@ -418,6 +468,19 @@ public class MainActivity extends Activity {
             }
             public void onNothingSelected(AdapterView<?> p) {}
         });
+        LinearLayout lookRow = row();
+        lookRow.addView(text(T("Aspetto", "Look") + "  ", 15, false));
+        final Spinner lookSpinner = spinner(new String[] {T("Galassia", "Galaxy"), T("Classico", "Classic")}, galaxy ? 0 : 1);
+        lookRow.addView(lookSpinner, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        set.addView(lookRow);
+        lookSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
+                if ((pos == 0) == galaxy) return;
+                prefs.edit().putString("theme", pos == 0 ? "galaxy" : "classic").apply();
+                recreate();
+            }
+            public void onNothingSelected(AdapterView<?> p) {}
+        });
         CheckBox updCheck = new CheckBox(this);
         updCheck.setText(T("Avvisami quando esce una nuova versione", "Tell me when a new version comes out"));
         updCheck.setTypeface(comic);
@@ -451,11 +514,11 @@ public class MainActivity extends Activity {
                                + "in ritardo. L'ottimizzazione funziona solo con il root.",
                                "There is no motion blur on Android: it would have to record the screen and draw over the "
                                + "game late. The optimization works only with root."), 13, false);
-        note.setTextColor(0xFF6A5F80);
+        note.setTextColor(DIM);
         note.setPadding(0, dp(12), 0, 0);
         set.addView(note);
         page.addView(set);
-        setContentView(scroll);
+        setContentView(screen);
         updateVersionLine();
     }
 
@@ -907,8 +970,8 @@ public class MainActivity extends Activity {
             if (i == sel) {
                 GradientDrawable bg = new GradientDrawable();
                 bg.setCornerRadius(dp(12));
-                bg.setColor(LILAC);
-                bg.setStroke(dp(2), PURPLE);
+                bg.setColor(TILE_SEL);
+                bg.setStroke(dp(2), galaxy ? 0xFFB388FF : PURPLE);
                 t.setBackground(bg);
             }
             ImageView iv = new ImageView(this);
@@ -1248,7 +1311,7 @@ public class MainActivity extends Activity {
             r.setPadding(dp(10), dp(8), dp(10), dp(8));
             GradientDrawable bg = new GradientDrawable();
             bg.setCornerRadius(dp(10));
-            bg.setColor(i % 2 == 0 ? 0xFFF8F5FD : Color.WHITE);
+            bg.setColor(i % 2 == 0 ? ROW_A : ROW_B);
             r.setBackground(bg);
             ((LinearLayout.LayoutParams) r.getLayoutParams()).topMargin = dp(4);
             TextView a = text(s.playing + " / " + s.maxPlayers + "  " + T("giocatori", "players"), 14, true);

@@ -40,6 +40,8 @@
 #include <bcrypt.h>
 #include <wincodec.h>
 #include <richedit.h>
+#include <uxtheme.h>
+#include <vssym32.h>
 #include <algorithm>
 #include <string>
 #include <string_view>
@@ -72,6 +74,7 @@ static int g_language = 0;
 static int g_lang = 2;               // the language in use, 1-9
 static bool g_it = false;            // Italian texts
 static int g_serverSort = 0;         // launcher: servers by 0 lowest ping, 1 most players, 2 fewest players
+static int g_theme = 0;              // the settings window's look: 0 galaxy (a still picture behind it), 1 classic
 // Every text is written in Italian and English in the code; the other languages look the English text up in
 // lang.inc (written by i18n/make.py from i18n/strings.txt). A text not found there stays in English.
 static const WCHAR* Tr(const WCHAR* it, const WCHAR* en);
@@ -198,6 +201,7 @@ static void LoadSettings() {
     g_updCheck = IniInt(L"update_check", 1) != 0;
     g_updForce = GetPrivateProfileIntW(L"blur", L"update_force", 0, g_iniPath) != 0;
     g_serverSort = Clamp(GetPrivateProfileIntW(L"blur", L"server_sort", 0, g_iniPath), 0, 2);
+    g_theme = Clamp(GetPrivateProfileIntW(L"blur", L"theme", 0, g_iniPath), 0, 1);
     g_adv.renderer = Clamp(IniInt(L"adv_renderer", 0), 0, 3);
     g_adv.detail = Clamp(IniInt(L"adv_detail", 0), 0, 4);
     g_adv.textures = Clamp(IniInt(L"adv_textures", 0), 0, 4);
@@ -963,7 +967,7 @@ static Gpu g;
 // The version: the build number decides which is newer (the update check compares it with the one published on
 // GitHub next to the downloads); the name is what people see. Both must match the VERSION file (CI checks it).
 #define SB_BUILD 26
-#define SB_VERSION L"1.11.4 alpha"
+#define SB_VERSION L"1.12 alpha"
 
 static HWND g_overlay;
 static LARGE_INTEGER g_freq;
@@ -2695,9 +2699,25 @@ static bool JoinRoblox(long long place, const std::string& job) {   // job empty
 #define IDC_UPDATE 116
 #define IDC_VERSION 117
 #define IDC_CHANGES 120
+#define IDC_THEME 121
 #define WM_REOPEN_SETTINGS (WM_APP + 7)
 
 static HWND g_settings;
+// galaxy look: the group boxes become dark see-through panels drawn into the window's background picture
+struct Panel {
+    RECT r;
+    std::wstring title;
+};
+static std::vector<Panel> g_panels;
+static HBITMAP g_bgBmp;    // the window's background picture (galaxy, banner, panels)
+static HBRUSH g_bgBrush;   // the same picture as a brush, for the controls' backgrounds
+static const COLORREF kGalaxyText = RGB(239, 232, 255), kGalaxyDim = RGB(150, 130, 185);
+// a control's background: the window's picture, lined up with where the control is
+static void AlignBackground(HDC dc, HWND ctl) {
+    POINT o = {0, 0};
+    MapWindowPoints(ctl, g_settings, &o, 1);
+    SetBrushOrgEx(dc, -o.x, -o.y, nullptr);
+}
 static HBITMAP g_bannerBmp;
 static HFONT g_font, g_fontBold;
 static SIZE g_settingsSize;   // the settings window's fixed outer size
@@ -2706,7 +2726,7 @@ static HINSTANCE g_inst;
 static void UpdateTray();
 
 static int Sc(int v) { return MulDiv(v, g_dpi, 96); }
-static const int kSetW = 1000, kSetH = 768;   // the settings window's inside, at 100 % scale
+static const int kSetW = 1000, kSetH = 796;   // the settings window's inside, at 100 % scale
 static int g_fontDpi;
 
 static void UpdateStatus() {
@@ -2767,6 +2787,10 @@ static void UpdateAmountText() {
 
 static HWND CtlIn(HWND parent, const WCHAR* cls, const WCHAR* text, DWORD style, int x, int y, int w, int h, int id,
                   bool bold = false) {
+    if (g_theme == 0 && parent == g_settings && !wcscmp(cls, L"BUTTON") && (style & BS_TYPEMASK) == BS_GROUPBOX) {
+        g_panels.push_back(Panel{RECT{Sc(x), Sc(y - 4), Sc(x + w), Sc(y + h)}, text ? text : L""});
+        return nullptr;   // drawn into the background instead
+    }
     HWND c = CreateWindowExW(0, cls, text, WS_CHILD | WS_VISIBLE | style, Sc(x), Sc(y), Sc(w), Sc(h), parent,
                              (HMENU)(INT_PTR)id, g_inst, nullptr);
     SendMessageW(c, WM_SETFONT, (WPARAM)(bold ? g_fontBold : g_font), TRUE);
@@ -2875,12 +2899,18 @@ static void DrawTile(const DRAWITEMSTRUCT* di) {
     int i = (int)di->CtlID - IDC_TILE;
     HDC dc = di->hDC;
     RECT rc = di->rcItem;
-    FillRect(dc, &rc, GetSysColorBrush(COLOR_WINDOW));
+    const bool galaxy = g_theme == 0 && g_bgBrush;
+    if (galaxy) {
+        AlignBackground(dc, di->hwndItem);
+        FillRect(dc, &rc, g_bgBrush);
+    } else {
+        FillRect(dc, &rc, GetSysColorBrush(COLOR_WINDOW));
+    }
     if (i < 0 || i >= (int)g_recent.size()) return;
     bool sel = i == g_tileSel;
     if (sel || (di->itemState & ODS_SELECTED)) {
-        HBRUSH br = CreateSolidBrush(RGB(243, 236, 255));
-        HPEN pen = CreatePen(PS_SOLID, Sc(2), RGB(127, 0, 255));
+        HBRUSH br = CreateSolidBrush(galaxy ? RGB(62, 22, 118) : RGB(243, 236, 255));
+        HPEN pen = CreatePen(PS_SOLID, Sc(2), galaxy ? RGB(179, 136, 255) : RGB(127, 0, 255));
         HGDIOBJ ob = SelectObject(dc, br), op = SelectObject(dc, pen);
         RoundRect(dc, rc.left + Sc(1), rc.top + Sc(1), rc.right - Sc(1), rc.bottom - Sc(1), Sc(14), Sc(14));
         SelectObject(dc, ob);
@@ -2912,7 +2942,7 @@ static void DrawTile(const DRAWITEMSTRUCT* di) {
     }
     RECT tr = {rc.left + Sc(4), iy + isz + Sc(3), rc.right - Sc(4), rc.bottom - Sc(2)};
     SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, GetSysColor(COLOR_WINDOWTEXT));
+    SetTextColor(dc, galaxy ? kGalaxyText : GetSysColor(COLOR_WINDOWTEXT));
     HGDIOBJ of = SelectObject(dc, sel ? g_fontBold : g_font);
     std::wstring name = GameName(g_recent[i]);
     DrawTextW(dc, name.c_str(), -1, &tr, DT_CENTER | DT_WORDBREAK | DT_END_ELLIPSIS | DT_EDITCONTROL | DT_NOPREFIX);
@@ -3235,6 +3265,256 @@ static void ShowChanges() {
     Log("update log opened (build %d)", SB_BUILD);
 }
 
+// ---------------------------------------------------------------- the galaxy look
+// The whole background of the settings window is one picture made when the window opens: the galaxy (resource 3, a
+// JPEG), the banner fading into it, and the panels with their titles. Static texts, the slider and the check boxes draw
+// their background from the same picture (a brush lined up with the window), so everything sits on the galaxy.
+static HBITMAP g_galaxyBmp;
+static SIZE g_galaxySize;
+
+static HBITMAP NewDib(int w, int h, BYTE** bits) {
+    BITMAPINFO bi = {};
+    bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
+    bi.bmiHeader.biWidth = w;
+    bi.bmiHeader.biHeight = -h;   // top-down
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    void* p = nullptr;
+    HBITMAP b = CreateDIBSection(nullptr, &bi, DIB_RGB_COLORS, &p, nullptr, 0);
+    *bits = (BYTE*)p;
+    return b;
+}
+
+static HBITMAP LoadJpegResource(int id, SIZE* size) {
+    HRSRC res = FindResourceW(g_inst, MAKEINTRESOURCEW(id), (LPCWSTR)RT_RCDATA);
+    if (!res) return nullptr;
+    HGLOBAL mem = LoadResource(g_inst, res);
+    BYTE* data = mem ? (BYTE*)LockResource(mem) : nullptr;
+    DWORD len = SizeofResource(g_inst, res);
+    if (!data || !len) return nullptr;
+    if (!g_wic && FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&g_wic))))
+        return nullptr;
+    IWICStream* st = nullptr;
+    IWICBitmapDecoder* dec = nullptr;
+    IWICBitmapFrameDecode* frame = nullptr;
+    IWICFormatConverter* conv = nullptr;
+    HBITMAP bmp = nullptr;
+    UINT w = 0, h = 0;
+    if (SUCCEEDED(g_wic->CreateStream(&st)) && SUCCEEDED(st->InitializeFromMemory(data, len)) &&
+        SUCCEEDED(g_wic->CreateDecoderFromStream(st, nullptr, WICDecodeMetadataCacheOnLoad, &dec)) &&
+        SUCCEEDED(dec->GetFrame(0, &frame)) && SUCCEEDED(g_wic->CreateFormatConverter(&conv)) &&
+        SUCCEEDED(conv->Initialize(frame, GUID_WICPixelFormat32bppBGR, WICBitmapDitherTypeNone, nullptr, 0,
+                                   WICBitmapPaletteTypeCustom)) &&
+        SUCCEEDED(conv->GetSize(&w, &h)) && w && h) {
+        BYTE* bits = nullptr;
+        bmp = NewDib((int)w, (int)h, &bits);
+        if (bmp && FAILED(conv->CopyPixels(nullptr, w * 4, w * h * 4, bits))) {
+            DeleteObject(bmp);
+            bmp = nullptr;
+        }
+    }
+    if (conv) conv->Release();
+    if (frame) frame->Release();
+    if (dec) dec->Release();
+    if (st) st->Release();
+    if (bmp) *size = SIZE{(LONG)w, (LONG)h};
+    return bmp;
+}
+
+// The title on the banner, in Comic Sans: a dark shadow, a purple outline, filled white to lavender
+static void DrawBannerTitle(HDC dc, int w, int bh) {
+    HFONT tf = CreateFontW(-MulDiv(bh, 42, 100), 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0,
+                           L"Comic Sans MS");
+    HGDIOBJ oldFont = SelectObject(dc, tf);
+    SetBkMode(dc, TRANSPARENT);
+    SIZE ts;
+    const WCHAR title[] = L"SecretBlox";
+    GetTextExtentPoint32W(dc, title, 10, &ts);
+    int tx = MulDiv(w, 132, 1200), ty = (bh - ts.cy) / 2;
+    SetTextColor(dc, RGB(18, 0, 36));
+    TextOutW(dc, tx + Sc(2), ty + Sc(3), title, 10);
+    HPEN pen = CreatePen(PS_SOLID, Sc(3), RGB(127, 0, 255));
+    HGDIOBJ oldPen = SelectObject(dc, pen);
+    BeginPath(dc);
+    TextOutW(dc, tx, ty, title, 10);
+    EndPath(dc);
+    StrokePath(dc);
+    BeginPath(dc);
+    TextOutW(dc, tx, ty, title, 10);
+    EndPath(dc);
+    SelectClipPath(dc, RGN_COPY);
+    TRIVERTEX v[2] = {{(LONG)tx, (LONG)ty, 0xFF00, 0xFF00, 0xFF00, 0},
+                      {(LONG)(tx + ts.cx), (LONG)(ty + ts.cy), 0xD800, 0xBC00, 0xFF00, 0}};
+    GRADIENT_RECT gr = {0, 1};
+    GradientFill(dc, v, 2, &gr, 1, GRADIENT_FILL_RECT_V);
+    SelectClipRgn(dc, nullptr);
+    SelectObject(dc, oldPen);
+    DeleteObject(pen);
+    SelectObject(dc, oldFont);
+    DeleteObject(tf);
+}
+
+static void FreeGalaxyBackground() {
+    if (g_bgBrush) DeleteObject(g_bgBrush);
+    if (g_bgBmp) DeleteObject(g_bgBmp);
+    g_bgBrush = nullptr;
+    g_bgBmp = nullptr;
+}
+
+// how much of pixel (x, y) lies inside a rounded rectangle (0..1)
+static float RoundCover(float x, float y, float l, float t, float r, float b, float rad) {
+    float cx = std::min(std::max(x, l + rad), r - rad), cy = std::min(std::max(y, t + rad), b - rad);
+    float d = sqrtf((x - cx) * (x - cx) + (y - cy) * (y - cy));
+    float inside = std::min(std::min(x - l, r - x), std::min(y - t, b - y)) + 0.5f;   // straight edges
+    float c = (x < l + rad || x > r - rad) && (y < t + rad || y > b - rad) ? rad - d + 0.5f : inside;
+    return std::min(1.f, std::max(0.f, c));
+}
+
+static void BuildGalaxyBackground() {
+    FreeGalaxyBackground();
+    RECT cr;
+    GetClientRect(g_settings, &cr);
+    const int W = cr.right, H = cr.bottom;
+    if (W <= 0 || H <= 0) return;
+    if (!g_galaxyBmp) g_galaxyBmp = LoadJpegResource(3, &g_galaxySize);
+    BYTE* px = nullptr;
+    g_bgBmp = NewDib(W, H, &px);
+    if (!g_bgBmp) return;
+    HDC screen = GetDC(nullptr);
+    HDC mem = CreateCompatibleDC(screen), src = CreateCompatibleDC(screen);
+    HGDIOBJ oldMem = SelectObject(mem, g_bgBmp);
+    SetStretchBltMode(mem, HALFTONE);
+    SetBrushOrgEx(mem, 0, 0, nullptr);
+    if (g_galaxyBmp) {   // the galaxy covers the window: cut, never stretched
+        HGDIOBJ o = SelectObject(src, g_galaxyBmp);
+        double sc = std::max((double)W / g_galaxySize.cx, (double)H / g_galaxySize.cy);
+        int sw = std::min((int)(W / sc), (int)g_galaxySize.cx), sh = std::min((int)(H / sc), (int)g_galaxySize.cy);
+        StretchBlt(mem, 0, 0, W, H, src, (g_galaxySize.cx - sw) / 2, (g_galaxySize.cy - sh) / 2, sw, sh, SRCCOPY);
+        SelectObject(src, o);
+    } else {
+        HBRUSH b = CreateSolidBrush(RGB(20, 6, 40));
+        FillRect(mem, &cr, b);
+        DeleteObject(b);
+    }
+    GdiFlush();
+    if (g_bannerBmp) {   // the banner across the top, its lower half fading into the galaxy
+        BITMAP bm;
+        GetObjectW(g_bannerBmp, sizeof(bm), &bm);
+        int bw = std::min(Sc(kSetW), W), bh = std::min(MulDiv(Sc(kSetW), bm.bmHeight, bm.bmWidth), H);
+        BYTE* bpx = nullptr;
+        HBITMAP tmp = NewDib(bw, bh, &bpx);
+        if (tmp) {
+            HDC t = CreateCompatibleDC(screen);
+            HGDIOBJ ot = SelectObject(t, tmp), os = SelectObject(src, g_bannerBmp);
+            SetStretchBltMode(t, HALFTONE);
+            SetBrushOrgEx(t, 0, 0, nullptr);
+            StretchBlt(t, 0, 0, Sc(kSetW), bh, src, 0, 0, bm.bmWidth, bm.bmHeight, SRCCOPY);
+            GdiFlush();
+            for (int y = 0; y < bh; y++) {
+                float a = y < bh * 0.55f ? 1.f : 1.f - (y - bh * 0.55f) / (bh * 0.45f);
+                int ai = (int)(a * 256);
+                BYTE* d = px + (size_t)y * W * 4;
+                const BYTE* sp = bpx + (size_t)y * bw * 4;
+                for (int x = 0; x < bw * 4; x++) d[x] = (BYTE)((sp[x] * ai + d[x] * (256 - ai)) >> 8);
+            }
+            SelectObject(src, os);
+            SelectObject(t, ot);
+            DeleteDC(t);
+            DeleteObject(tmp);
+            DrawBannerTitle(mem, bw, bh);
+            GdiFlush();
+        }
+    }
+    // the panels: dark and see-through, with rounded corners and a thin lavender edge
+    const float rad = (float)Sc(12);
+    for (const Panel& p : g_panels) {
+        int l = std::max(0, (int)p.r.left), t = std::max(0, (int)p.r.top);
+        int r = std::min(W, (int)p.r.right), b = std::min(H, (int)p.r.bottom);
+        for (int y = t; y < b; y++) {
+            BYTE* row = px + (size_t)y * W * 4;
+            for (int x = l; x < r; x++) {
+                float fx = x + 0.5f, fy = y + 0.5f;
+                float outer = RoundCover(fx, fy, (float)p.r.left, (float)p.r.top, (float)p.r.right, (float)p.r.bottom, rad);
+                if (outer <= 0) continue;
+                float inner = RoundCover(fx, fy, p.r.left + 1.f, p.r.top + 1.f, p.r.right - 1.f, p.r.bottom - 1.f, rad - 1);
+                BYTE* q = row + x * 4;
+                float a = 0.78f * inner;   // fill: (14, 5, 34)
+                q[0] = (BYTE)(q[0] * (1 - a) + 34 * a);
+                q[1] = (BYTE)(q[1] * (1 - a) + 5 * a);
+                q[2] = (BYTE)(q[2] * (1 - a) + 14 * a);
+                float e = (outer - inner) * 0.7f;   // edge: (185, 140, 255)
+                q[0] = (BYTE)(q[0] * (1 - e) + 255 * e);
+                q[1] = (BYTE)(q[1] * (1 - e) + 140 * e);
+                q[2] = (BYTE)(q[2] * (1 - e) + 185 * e);
+            }
+        }
+    }
+    SetBkMode(mem, TRANSPARENT);
+    SetTextColor(mem, RGB(255, 255, 255));
+    HGDIOBJ of = SelectObject(mem, g_fontBold);
+    for (const Panel& p : g_panels) TextOutW(mem, p.r.left + Sc(14), p.r.top + Sc(6), p.title.c_str(), (int)p.title.size());
+    SelectObject(mem, of);
+    GdiFlush();
+    SelectObject(mem, oldMem);
+    DeleteDC(src);
+    DeleteDC(mem);
+    ReleaseDC(nullptr, screen);
+    g_bgBrush = CreatePatternBrush(g_bgBmp);
+}
+
+static void PaintGalaxyBackground(HDC dc) {
+    RECT cr;
+    GetClientRect(g_settings, &cr);
+    HDC mem = CreateCompatibleDC(dc);
+    HGDIOBJ o = SelectObject(mem, g_bgBmp);
+    BitBlt(dc, 0, 0, cr.right, cr.bottom, mem, 0, 0, SRCCOPY);
+    SelectObject(mem, o);
+    DeleteDC(mem);
+}
+
+// Check boxes on the galaxy: Windows' own box, the text in light colours (the system draws it black)
+static void DrawGalaxyCheck(const NMCUSTOMDRAW* cd) {
+    HWND b = cd->hdr.hwndFrom;
+    HDC dc = cd->hdc;
+    RECT rc = cd->rc;
+    AlignBackground(dc, b);
+    FillRect(dc, &rc, g_bgBrush);
+    bool checked = SendMessageW(b, BM_GETCHECK, 0, 0) == BST_CHECKED, on = IsWindowEnabled(b) != FALSE;
+    int box = Sc(15);
+    RECT br = {rc.left + Sc(1), (rc.top + rc.bottom - box) / 2, rc.left + Sc(1) + box, (rc.top + rc.bottom - box) / 2 + box};
+    HTHEME th = OpenThemeData(b, L"BUTTON");
+    if (th) {
+        int st = checked ? CBS_CHECKEDNORMAL : CBS_UNCHECKEDNORMAL;
+        if (!on) st += 3;
+        else if (cd->uItemState & CDIS_SELECTED) st += 2;
+        else if (cd->uItemState & CDIS_HOT) st += 1;
+        SIZE ps;
+        if (SUCCEEDED(GetThemePartSize(th, dc, BP_CHECKBOX, st, nullptr, TS_DRAW, &ps)) && ps.cx > 0)
+            br = RECT{rc.left + Sc(1), (rc.top + rc.bottom - ps.cy) / 2, rc.left + Sc(1) + ps.cx, (rc.top + rc.bottom - ps.cy) / 2 + ps.cy};
+        DrawThemeBackground(th, dc, BP_CHECKBOX, st, &br, nullptr);
+        CloseThemeData(th);
+    } else {
+        DrawFrameControl(dc, &br, DFC_BUTTON, DFCS_BUTTONCHECK | (checked ? DFCS_CHECKED : 0) | (on ? 0 : DFCS_INACTIVE));
+    }
+    WCHAR t[256];
+    GetWindowTextW(b, t, 256);
+    HGDIOBJ of = SelectObject(dc, (HFONT)SendMessageW(b, WM_GETFONT, 0, 0));
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, on ? kGalaxyText : kGalaxyDim);
+    RECT tr = {br.right + Sc(6), rc.top, rc.right, rc.bottom};
+    DrawTextW(dc, t, -1, &tr, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+    if ((cd->uItemState & CDIS_FOCUS) && (cd->uItemState & CDIS_SHOWKEYBOARDCUES)) {
+        RECT f = tr;
+        DrawTextW(dc, t, -1, &f, DT_SINGLELINE | DT_NOPREFIX | DT_CALCRECT);
+        f.top = rc.top + 1;
+        f.bottom = rc.bottom - 1;
+        f.right = std::min(f.right + Sc(2), rc.right);
+        f.left -= Sc(2);
+        DrawFocusRect(dc, &f);
+    }
+    SelectObject(dc, of);
+}
+
 static LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
         // The window has one size (its controls do not move): restoring it from the taskbar, snapping or a window tool
@@ -3254,10 +3534,19 @@ static LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             }
             break;
         }
+        case WM_ERASEBKGND:
+        case WM_PRINTCLIENT:   // also the corners of themed buttons and boxes (they ask the window for its background)
+            if (g_theme == 0 && g_bgBmp) {
+                PaintGalaxyBackground((HDC)wp);
+                return 1;
+            }
+            break;
         case WM_PAINT: {
             PAINTSTRUCT ps;
             HDC dc = BeginPaint(h, &ps);
-            if (g_bannerBmp) {
+            if (g_theme == 0 && g_bgBmp) {
+                PaintGalaxyBackground(dc);
+            } else if (g_bannerBmp) {
                 BITMAP bm;
                 GetObjectW(g_bannerBmp, sizeof(bm), &bm);
                 HDC mem = CreateCompatibleDC(dc);
@@ -3267,42 +3556,22 @@ static LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 StretchBlt(dc, 0, 0, w, bh, mem, 0, 0, bm.bmWidth, bm.bmHeight, SRCCOPY);
                 SelectObject(mem, old);
                 DeleteDC(mem);
-                // the title, in Comic Sans: a dark shadow, a purple outline, filled white to lavender
-                HFONT tf = CreateFontW(-MulDiv(bh, 42, 100), 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0,
-                                       ANTIALIASED_QUALITY, 0, L"Comic Sans MS");
-                HGDIOBJ oldFont = SelectObject(dc, tf);
-                SetBkMode(dc, TRANSPARENT);
-                SIZE ts;
-                const WCHAR title[] = L"SecretBlox";
-                GetTextExtentPoint32W(dc, title, 10, &ts);
-                int tx = MulDiv(w, 132, 1200), ty = (bh - ts.cy) / 2;
-                SetTextColor(dc, RGB(18, 0, 36));
-                TextOutW(dc, tx + Sc(2), ty + Sc(3), title, 10);
-                HPEN pen = CreatePen(PS_SOLID, Sc(3), RGB(127, 0, 255));
-                HGDIOBJ oldPen = SelectObject(dc, pen);
-                BeginPath(dc);
-                TextOutW(dc, tx, ty, title, 10);
-                EndPath(dc);
-                StrokePath(dc);
-                BeginPath(dc);
-                TextOutW(dc, tx, ty, title, 10);
-                EndPath(dc);
-                SelectClipPath(dc, RGN_COPY);
-                TRIVERTEX v[2] = {{(LONG)tx, (LONG)ty, 0xFF00, 0xFF00, 0xFF00, 0},
-                                  {(LONG)(tx + ts.cx), (LONG)(ty + ts.cy), 0xD800, 0xBC00, 0xFF00, 0}};
-                GRADIENT_RECT gr = {0, 1};
-                GradientFill(dc, v, 2, &gr, 1, GRADIENT_FILL_RECT_V);
-                SelectClipRgn(dc, nullptr);
-                SelectObject(dc, oldPen);
-                DeleteObject(pen);
-                SelectObject(dc, oldFont);
-                DeleteObject(tf);
+                DrawBannerTitle(dc, w, bh);
             }
             EndPaint(h, &ps);
             return 0;
         }
         case WM_CTLCOLORSTATIC:
         case WM_CTLCOLORBTN:
+            if (g_theme == 0 && g_bgBrush) {   // galaxy: the window's picture behind, light text
+                HDC dc = (HDC)wp;
+                AlignBackground(dc, (HWND)lp);
+                SetBkMode(dc, TRANSPARENT);
+                SetTextColor(dc, GetDlgCtrlID((HWND)lp) == IDC_BETA ? RGB(255, 179, 107)
+                                 : IsWindowEnabled((HWND)lp)          ? kGalaxyText
+                                                                      : kGalaxyDim);
+                return (LRESULT)g_bgBrush;
+            }
             SetBkColor((HDC)wp, GetSysColor(COLOR_WINDOW));
             if (GetDlgCtrlID((HWND)lp) == IDC_BETA) SetTextColor((HDC)wp, RGB(176, 72, 0));   // the beta warning, in orange
             return (LRESULT)GetSysColorBrush(COLOR_WINDOW);
@@ -3314,6 +3583,19 @@ static LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_NOTIFY: {
             const NMHDR* nm = (const NMHDR*)lp;
             if (nm->idFrom == IDC_SRVLIST && (nm->code == NM_DBLCLK || nm->code == LVN_ITEMACTIVATE)) JoinSelectedServer();
+            if (nm->code == NM_CUSTOMDRAW && g_theme == 0 && g_bgBrush) {   // galaxy: check boxes with light text
+                LONG bs = GetWindowLongW(nm->hwndFrom, GWL_STYLE) & BS_TYPEMASK;
+                WCHAR cls[16];
+                GetClassNameW(nm->hwndFrom, cls, 16);
+                if (!_wcsicmp(cls, L"Button") && (bs == BS_AUTOCHECKBOX || bs == BS_CHECKBOX)) {
+                    const NMCUSTOMDRAW* cd = (const NMCUSTOMDRAW*)lp;
+                    if (cd->dwDrawStage == CDDS_PREPAINT) {
+                        DrawGalaxyCheck(cd);
+                        return CDRF_SKIPDEFAULT;
+                    }
+                    return CDRF_DODEFAULT;
+                }
+            }
             break;
         }
         case WM_HSCROLL:
@@ -3372,6 +3654,16 @@ static LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                     ShellExecuteW(h, L"open", L"notepad.exe", lp, nullptr, SW_SHOWNORMAL);
                     break;
                 }
+                case IDC_THEME:
+                    if (HIWORD(wp) == CBN_SELCHANGE) {
+                        int t = Clamp((int)SendDlgItemMessageW(h, IDC_THEME, CB_GETCURSEL, 0, 0), 0, 1);
+                        if (t != g_theme) {
+                            g_theme = t;
+                            SaveInt(L"theme", g_theme);
+                            PostMessageW(g_overlay, WM_REOPEN_SETTINGS, 0, 0);   // rebuilt with the other look
+                        }
+                    }
+                    break;
                 case IDC_LANG:
                     if (HIWORD(wp) == CBN_SELCHANGE) {
                         int l = (int)SendDlgItemMessageW(h, IDC_LANG, CB_GETCURSEL, 0, 0);
@@ -3445,6 +3737,7 @@ static LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             KillTimer(h, 1);
             g_settings = nullptr;
             FreeTileIcons();
+            FreeGalaxyBackground();
             return 0;
     }
     return DefWindowProcW(h, msg, wp, lp);
@@ -3458,6 +3751,7 @@ static void ShowSettings() {
     }
     const int W = kSetW, H = kSetH;
     DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+    if (g_theme == 0) style |= WS_CLIPCHILDREN;   // galaxy: no group boxes, the window never paints under its controls
     // the system's scale, made smaller when the window would not fit the screen (e.g. 150 % on a 1080p laptop)
     RECT wa;
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
@@ -3480,6 +3774,7 @@ static void ShowSettings() {
     g_settingsSize = SIZE{r.right - r.left, r.bottom - r.top};
     int wx = wa.left + std::max(0L, (wa.right - wa.left - g_settingsSize.cx) / 2);
     int wy = wa.top + std::max(0L, (wa.bottom - wa.top - g_settingsSize.cy) / 2);
+    g_panels.clear();
     g_settings = CreateWindowExW(0, L"SecretBloxSettings", L"SecretBlox (alpha)", style, wx, wy, g_settingsSize.cx,
                                  g_settingsSize.cy, nullptr, nullptr, g_inst, nullptr);
     if (!g_settings) return;
@@ -3511,6 +3806,11 @@ static void ShowSettings() {
         HWND list = Ctl(WC_LISTVIEWW, L"", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOSORTHEADER | WS_BORDER | WS_TABSTOP,
                         sx, gy + 46, sw, 94, IDC_SRVLIST);
         ListView_SetExtendedListViewStyle(list, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
+        if (g_theme == 0) {   // galaxy: a dark list
+            ListView_SetBkColor(list, RGB(18, 8, 38));
+            ListView_SetTextBkColor(list, RGB(18, 8, 38));
+            ListView_SetTextColor(list, kGalaxyText);
+        }
         const WCHAR* cols[3] = {TR(L"Giocatori", L"Players"), TR(L"Ping medio", L"Average ping"), L"FPS"};
         const int colW[3] = {110, 120, 80};
         for (int c = 0; c < 3; c++) {
@@ -3558,7 +3858,7 @@ static void ShowSettings() {
     SetTimer(g_settings, 1, 1000, nullptr);
 
     y = top + 208;
-    Ctl(L"BUTTON", TR(L"Generale", L"General"), BS_GROUPBOX, lx, y, lw, 80, 0, true);
+    Ctl(L"BUTTON", TR(L"Generale", L"General"), BS_GROUPBOX, lx, y, lw, 108, 0, true);
     HWND as = Ctl(L"BUTTON", TR(L"Avvia SecretBlox con Windows", L"Start SecretBlox with Windows"), BS_AUTOCHECKBOX | WS_TABSTOP,
                   ix, y + 22, iw, 22, IDC_AUTOSTART);
     SendMessageW(as, BM_SETCHECK, g_autostart ? BST_CHECKED : BST_UNCHECKED, 0);
@@ -3567,8 +3867,13 @@ static void ShowSettings() {
     SendMessageW(lang, CB_ADDSTRING, 0, (LPARAM)TR(L"Come Windows", L"Like Windows"));
     for (int i = 1; i < 10; i++) SendMessageW(lang, CB_ADDSTRING, 0, (LPARAM)kLanguageNames[i]);
     SendMessageW(lang, CB_SETCURSEL, g_language, 0);
+    Ctl(L"STATIC", TR(L"Aspetto", L"Look"), SS_LEFT, ix, y + 80, 64, 20, 0);
+    HWND look = Ctl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, ix + 68, y + 76, 200, 120, IDC_THEME);
+    SendMessageW(look, CB_ADDSTRING, 0, (LPARAM)TR(L"Galassia", L"Galaxy"));
+    SendMessageW(look, CB_ADDSTRING, 0, (LPARAM)TR(L"Classico", L"Classic"));
+    SendMessageW(look, CB_SETCURSEL, g_theme, 0);
 
-    y = top + 300;
+    y = top + 328;
     Ctl(L"BUTTON", TR(L"Aggiornamenti", L"Updates"), BS_GROUPBOX, lx, y, lw, 108, 0, true);
     HWND uc = Ctl(L"BUTTON", TR(L"Avvisami quando esce una nuova versione", L"Tell me when a new version comes out"),
                   BS_AUTOCHECKBOX | WS_TABSTOP, ix, y + 22, iw, 22, IDC_UPDCHECK);
@@ -3634,6 +3939,7 @@ static void ShowSettings() {
     Ctl(L"BUTTON", TR(L"Ripristina originali", L"Restore originals"), WS_TABSTOP, jx + jw - 180, H - 50, 180, 28, IDC_RESTORE);
     UpdateVersionLine();
     UpdateStatus();
+    if (g_theme == 0) BuildGalaxyBackground();
     ShowWindow(g_settings, SW_SHOW);
     SetForegroundWindow(g_settings);
 }
