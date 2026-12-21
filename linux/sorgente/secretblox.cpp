@@ -58,8 +58,8 @@
 #include "proto/xdg-shell-client.h"
 #include "pwcap.h"
 
-#define VERSION "1.11.3 alpha"
-#define SB_BUILD 25   // decides which version is newer (the update check compares it with version.txt on GitHub)
+#define VERSION "1.11.4 alpha"
+#define SB_BUILD 26   // decides which version is newer (the update check compares it with version.txt on GitHub)
 #define BUS_NAME "io.github.secretblox"
 
 // ---------------------------------------------------------------- settings, log
@@ -1801,7 +1801,7 @@ static void EnsureLayer() {
         "    \"type\": \"GLOBAL\",\n"
         "    \"library_path\": \"" + so + "\",\n"
         "    \"api_version\": \"1.3.0\",\n"
-        "    \"implementation_version\": \"15\",\n"
+        "    \"implementation_version\": \"16\",\n"
         "    \"description\": \"SecretBlox motion blur for Roblox (Sober)\",\n"
         "    \"functions\": {\"vkNegotiateLoaderLayerInterfaceVersion\": \"vkNegotiateLoaderLayerInterfaceVersion\"},\n"
         "    \"disable_environment\": {\"SECRETBLOX_DISABLE\": \"1\"}\n"

@@ -962,8 +962,8 @@ struct Gpu {
 static Gpu g;
 // The version: the build number decides which is newer (the update check compares it with the one published on
 // GitHub next to the downloads); the name is what people see. Both must match the VERSION file (CI checks it).
-#define SB_BUILD 25
-#define SB_VERSION L"1.11.3 alpha"
+#define SB_BUILD 26
+#define SB_VERSION L"1.11.4 alpha"
 
 static HWND g_overlay;
 static LARGE_INTEGER g_freq;

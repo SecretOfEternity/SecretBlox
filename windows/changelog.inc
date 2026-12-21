@@ -2,6 +2,9 @@
 // The update log, one text per language: it, en, ro, es, es-MX, pt, pt-BR, fr, fr-CA (index = language - 1).
 static const WCHAR* const kChangelog[9] = {
     // it
+        L"1.11.4 alpha  ·  21/12/2026\n"
+        L"• Android, col root: \"Limite FPS (prova)\". Scrive 90, 120 o 144 FPS (fin dove arriva il tuo schermo) nelle impostazioni di Roblox, le stesse che usa il menu su PC, senza toccare il gioco. Roblox sul telefono potrebbe ignorarlo e restare a 60; \"Ripristina originali\" rimette il valore di prima.\n"
+        L"\n"
         L"1.11.3 alpha  ·  21/12/2026\n"
         L"• La cronologia degli aggiornamenti (questa) è dentro SecretBlox: il pulsante \"Novità\" su Windows, Mac, Linux e Android. Si apre da sola dopo ogni aggiornamento.\n"
         L"• Android: l'app ora è firmata con la chiave di SecretBlox, così le prossime versioni si installano sopra questa. Se avevi la 1.11, 1.11.1 o 1.11.2, disinstallala una volta prima (se hai usato l'ottimizzazione col root, premi prima \"Ripristina originali\").\n"
@@ -58,6 +61,9 @@ static const WCHAR* const kChangelog[9] = {
         L"1.0  ·  19/12/2026\n"
         L"• La prima versione: motion blur vero per Roblox su Windows, Mac e Linux (Sober), ottimizzazione automatica con le FastFlag permesse, installer, l'icona con la S galattica, compatibile con Froststrap e Bloxstrap.",
     // en
+        L"1.11.4 alpha  ·  21/12/2026\n"
+        L"• Android, with root: \"FPS limit (test)\". It writes 90, 120 or 144 FPS (as far as your screen goes) into Roblox's settings, the same ones the PC menu uses, without touching the game. Roblox on the phone may ignore it and stay at 60; \"Restore originals\" puts the old value back.\n"
+        L"\n"
         L"1.11.3 alpha  ·  21/12/2026\n"
         L"• The update log (this one) is inside SecretBlox: the \"What's new\" button on Windows, Mac, Linux and Android. It opens by itself after every update.\n"
         L"• Android: the app is now signed with SecretBlox's own key, so the next versions install over this one. If you had 1.11, 1.11.1 or 1.11.2, uninstall it once first (if you used the root optimization, press \"Restore originals\" before).\n"
@@ -114,6 +120,9 @@ static const WCHAR* const kChangelog[9] = {
         L"1.0  ·  19/12/2026\n"
         L"• The first version: real motion blur for Roblox on Windows, Mac and Linux (Sober), automatic optimization with allowed FastFlags, an installer, the galaxy S icon, works with Froststrap and Bloxstrap.",
     // ro
+        L"1.11.4 alpha  ·  21/12/2026\n"
+        L"• Android, cu root: \"Limită FPS (test)\". Scrie 90, 120 sau 144 FPS (cât permite ecranul tău) în setările Roblox, aceleaşi pe care le foloseşte meniul pe PC, fără să atingă jocul. Roblox pe telefon o poate ignora şi rămâne la 60; \"Restaurează originalele\" pune la loc valoarea de dinainte.\n"
+        L"\n"
         L"1.11.3 alpha  ·  21/12/2026\n"
         L"• Istoricul actualizărilor (acesta) este în SecretBlox: butonul \"Noutăţi\" pe Windows, Mac, Linux şi Android. Se deschide singur după fiecare actualizare.\n"
         L"• Android: aplicaţia este acum semnată cu cheia SecretBlox, aşa că versiunile următoare se instalează peste aceasta. Dacă aveai 1.11, 1.11.1 sau 1.11.2, dezinstaleaz-o o dată înainte (dacă ai folosit optimizarea cu root, apasă mai întâi \"Restaurează originalele\").\n"
@@ -170,6 +179,9 @@ static const WCHAR* const kChangelog[9] = {
         L"1.0  ·  19/12/2026\n"
         L"• Prima versiune: motion blur adevărat pentru Roblox pe Windows, Mac şi Linux (Sober), optimizare automată cu FastFlag-uri permise, program de instalare, pictograma cu S-ul galactic, merge cu Froststrap şi Bloxstrap.",
     // es
+        L"1.11.4 alpha  ·  21/12/2026\n"
+        L"• Android, con root: \"Límite de FPS (prueba)\". Escribe 90, 120 o 144 FPS (hasta donde llegue tu pantalla) en los ajustes de Roblox, los mismos que usa el menú en el PC, sin tocar el juego. Roblox en el teléfono puede ignorarlo y quedarse en 60; \"Restaurar originales\" vuelve a poner el valor de antes.\n"
+        L"\n"
         L"1.11.3 alpha  ·  21/12/2026\n"
         L"• El historial de actualizaciones (este) está dentro de SecretBlox: el botón \"Novedades\" en Windows, Mac, Linux y Android. Se abre solo después de cada actualización.\n"
         L"• Android: la app ahora está firmada con la clave de SecretBlox, así que las próximas versiones se instalan encima de esta. Si tenías la 1.11, 1.11.1 o 1.11.2, desinstálala una vez antes (si usaste la optimización con root, pulsa antes \"Restaurar originales\").\n"
@@ -226,6 +238,9 @@ static const WCHAR* const kChangelog[9] = {
         L"1.0  ·  19/12/2026\n"
         L"• La primera versión: motion blur de verdad para Roblox en Windows, Mac y Linux (Sober), optimización automática con FastFlags permitidas, instalador, el icono con la S galáctica, compatible con Froststrap y Bloxstrap.",
     // mx
+        L"1.11.4 alpha  ·  21/12/2026\n"
+        L"• Android, con root: \"Límite de FPS (prueba)\". Escribe 90, 120 o 144 FPS (hasta donde llegue tu pantalla) en la configuración de Roblox, la misma que usa el menú en la PC, sin tocar el juego. Roblox en el celular puede ignorarlo y quedarse en 60; \"Restaurar originales\" vuelve a poner el valor de antes.\n"
+        L"\n"
         L"1.11.3 alpha  ·  21/12/2026\n"
         L"• El historial de actualizaciones (este) está dentro de SecretBlox: el botón \"Novedades\" en Windows, Mac, Linux y Android. Se abre solo después de cada actualización.\n"
         L"• Android: la app ahora está firmada con la clave de SecretBlox, así que las próximas versiones se instalan encima de esta. Si tenías la 1.11, 1.11.1 o 1.11.2, desinstálala una vez antes (si usaste la optimización con root, presiona antes \"Restaurar originales\").\n"
@@ -282,6 +297,9 @@ static const WCHAR* const kChangelog[9] = {
         L"1.0  ·  19/12/2026\n"
         L"• La primera versión: motion blur de verdad para Roblox en Windows, Mac y Linux (Sober), optimización automática con FastFlags permitidas, instalador, el icono con la S galáctica, compatible con Froststrap y Bloxstrap.",
     // pt
+        L"1.11.4 alpha  ·  21/12/2026\n"
+        L"• Android, com root: \"Limite de FPS (teste)\". Escreve 90, 120 ou 144 FPS (até onde o teu ecrã chega) nas definições do Roblox, as mesmas que o menu usa no PC, sem mexer no jogo. O Roblox no telemóvel pode ignorá-lo e ficar nos 60; \"Repor originais\" volta a pôr o valor de antes.\n"
+        L"\n"
         L"1.11.3 alpha  ·  21/12/2026\n"
         L"• O histórico de atualizações (este) está dentro do SecretBlox: o botão \"Novidades\" no Windows, Mac, Linux e Android. Abre-se sozinho depois de cada atualização.\n"
         L"• Android: a app agora é assinada com a chave do SecretBlox, por isso as próximas versões instalam-se por cima desta. Se tinhas a 1.11, 1.11.1 ou 1.11.2, desinstala-a uma vez antes (se usaste a otimização com root, carrega primeiro em \"Repor originais\").\n"
@@ -338,6 +356,9 @@ static const WCHAR* const kChangelog[9] = {
         L"1.0  ·  19/12/2026\n"
         L"• A primeira versão: motion blur a sério para o Roblox no Windows, Mac e Linux (Sober), otimização automática com FastFlags permitidas, instalador, o ícone com o S galáctico, compatível com Froststrap e Bloxstrap.",
     // br
+        L"1.11.4 alpha  ·  21/12/2026\n"
+        L"• Android, com root: \"Limite de FPS (teste)\". Grava 90, 120 ou 144 FPS (até onde sua tela chega) nas configurações do Roblox, as mesmas que o menu usa no PC, sem mexer no jogo. O Roblox no celular pode ignorar e ficar em 60; \"Restaurar originais\" volta o valor de antes.\n"
+        L"\n"
         L"1.11.3 alpha  ·  21/12/2026\n"
         L"• O histórico de atualizações (este) está dentro do SecretBlox: o botão \"Novidades\" no Windows, Mac, Linux e Android. Ele abre sozinho depois de cada atualização.\n"
         L"• Android: o app agora é assinado com a chave do SecretBlox, então as próximas versões instalam por cima desta. Se você tinha a 1.11, 1.11.1 ou 1.11.2, desinstale uma vez antes (se usou a otimização com root, toque antes em \"Restaurar originais\").\n"
@@ -394,6 +415,9 @@ static const WCHAR* const kChangelog[9] = {
         L"1.0  ·  19/12/2026\n"
         L"• A primeira versão: motion blur de verdade para o Roblox no Windows, Mac e Linux (Sober), otimização automática com FastFlags permitidas, instalador, o ícone com o S galáctico, compatível com Froststrap e Bloxstrap.",
     // fr
+        L"1.11.4 alpha  ·  21/12/2026\n"
+        L"• Android, avec le root : « Limite de FPS (essai) ». Écrit 90, 120 ou 144 FPS (jusqu'où va ton écran) dans les réglages de Roblox, les mêmes que le menu sur PC, sans toucher au jeu. Roblox sur le téléphone peut l'ignorer et rester à 60 ; « Restaurer l'original » remet la valeur d'avant.\n"
+        L"\n"
         L"1.11.3 alpha  ·  21/12/2026\n"
         L"• L'historique des mises à jour (celui-ci) est dans SecretBlox : le bouton « Nouveautés » sur Windows, Mac, Linux et Android. Il s'ouvre tout seul après chaque mise à jour.\n"
         L"• Android : l'app est maintenant signée avec la clé de SecretBlox, les prochaines versions s'installent donc par-dessus celle-ci. Si tu avais la 1.11, 1.11.1 ou 1.11.2, désinstalle-la une fois avant (si tu as utilisé l'optimisation avec le root, appuie d'abord sur « Restaurer l'original »).\n"
@@ -450,6 +474,9 @@ static const WCHAR* const kChangelog[9] = {
         L"1.0  ·  19/12/2026\n"
         L"• La première version : un vrai motion blur pour Roblox sur Windows, Mac et Linux (Sober), optimisation automatique avec les FastFlags autorisées, un installateur, l'icône au S galactique, compatible avec Froststrap et Bloxstrap.",
     // ca
+        L"1.11.4 alpha  ·  21/12/2026\n"
+        L"• Android, avec le root : « Limite de FPS (essai) ». Écrit 90, 120 ou 144 FPS (jusqu'où va ton écran) dans les réglages de Roblox, les mêmes que le menu sur PC, sans toucher au jeu. Roblox sur le téléphone peut l'ignorer et rester à 60 ; « Restaurer l'original » remet la valeur d'avant.\n"
+        L"\n"
         L"1.11.3 alpha  ·  21/12/2026\n"
         L"• L'historique des mises à jour (celui-ci) est dans SecretBlox : le bouton « Nouveautés » sur Windows, Mac, Linux et Android. Il s'ouvre tout seul après chaque mise à jour.\n"
         L"• Android : l'app est maintenant signée avec la clé de SecretBlox, les prochaines versions s'installent donc par-dessus celle-ci. Si tu avais la 1.11, 1.11.1 ou 1.11.2, désinstalle-la une fois avant (si tu as utilisé l'optimisation avec le root, appuie d'abord sur « Restaurer l'original »).\n"

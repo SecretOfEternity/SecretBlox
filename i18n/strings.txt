@@ -1527,3 +1527,93 @@ es: Todas las versiones, de la más nueva a la más antigua. Tienes la %@.
 pt: Todas as versões, da mais recente para a mais antiga. Tens a %@.
 br: Todas as versões, da mais recente para a mais antiga. Você tem a %@.
 fr: Toutes les versions, de la plus récente à la plus ancienne. Tu as la %@.
+
+en: Like Roblox (60)
+ro: Ca Roblox (60)
+es: Como Roblox (60)
+pt: Como o Roblox (60)
+fr: Comme Roblox (60)
+
+en: FPS limit (test)
+ro: Limită FPS (test)
+es: Límite de FPS (prueba)
+pt: Limite de FPS (teste)
+fr: Limite de FPS (essai)
+
+en: A test: it writes the FPS limit into Roblox's settings (the same ones the PC uses), without touching the game. Roblox on the phone may ignore it and stay at 60. Your screen goes up to %d Hz. More FPS = more battery and heat.
+ro: Un test: scrie limita de FPS în setările Roblox (aceleași pe care le folosește PC-ul), fără să atingă jocul. Roblox pe telefon o poate ignora și rămâne la 60. Ecranul tău merge până la %d Hz. Mai multe FPS = mai multă baterie și căldură.
+es: Una prueba: escribe el límite de FPS en los ajustes de Roblox (los mismos que usa el PC), sin tocar el juego. Roblox en el teléfono puede ignorarlo y quedarse en 60. Tu pantalla llega a %d Hz. Más FPS = más batería y calor.
+mx: Una prueba: escribe el límite de FPS en la configuración de Roblox (la misma que usa la PC), sin tocar el juego. Roblox en el celular puede ignorarlo y quedarse en 60. Tu pantalla llega a %d Hz. Más FPS = más batería y calor.
+pt: Um teste: escreve o limite de FPS nas definições do Roblox (as mesmas que o PC usa), sem mexer no jogo. O Roblox no telemóvel pode ignorá-lo e ficar nos 60. O teu ecrã chega aos %d Hz. Mais FPS = mais bateria e calor.
+br: Um teste: grava o limite de FPS nas configurações do Roblox (as mesmas que o PC usa), sem mexer no jogo. O Roblox no celular pode ignorar e ficar em 60. Sua tela chega a %d Hz. Mais FPS = mais bateria e calor.
+fr: Un essai : écrit la limite de FPS dans les réglages de Roblox (les mêmes que sur PC), sans toucher au jeu. Roblox sur le téléphone peut l'ignorer et rester à 60. Ton écran monte à %d Hz. Plus de FPS = plus de batterie et de chaleur.
+
+en: FPS limit not changed: Roblox is open.
+ro: Limita de FPS nu a fost schimbată: Roblox este deschis.
+es: Límite de FPS sin cambiar: Roblox está abierto.
+pt: Limite de FPS não alterado: o Roblox está aberto.
+fr: Limite de FPS inchangée : Roblox est ouvert.
+
+en: Roblox is open: to change the FPS limit it has to be closed, or it puts its own back when it closes. Close Roblox now?
+ro: Roblox este deschis: ca să schimbi limita de FPS trebuie închis, altfel o pune la loc pe a lui când se închide. Închid Roblox acum?
+es: Roblox está abierto: para cambiar el límite de FPS hay que cerrarlo, si no vuelve a poner el suyo al cerrarse. ¿Cierro Roblox ahora?
+pt: O Roblox está aberto: para mudar o limite de FPS tem de ser fechado, senão volta a pôr o dele quando fecha. Fecho o Roblox agora?
+br: O Roblox está aberto: para mudar o limite de FPS ele precisa ser fechado, senão volta a colocar o dele quando fecha. Fecho o Roblox agora?
+fr: Roblox est ouvert : pour changer la limite de FPS il faut le fermer, sinon il remet la sienne en se fermant. Je ferme Roblox maintenant ?
+
+en: Close Roblox
+ro: Închide Roblox
+es: Cerrar Roblox
+pt: Fechar o Roblox
+fr: Fermer Roblox
+
+en: Not now
+ro: Nu acum
+es: Ahora no
+pt: Agora não
+fr: Pas maintenant
+
+en: FPS limit: Roblox's settings file is not there yet. Open Roblox once, close it and try again.
+ro: Limită FPS: fișierul de setări Roblox nu există încă. Deschide Roblox o dată, închide-l și încearcă din nou.
+es: Límite de FPS: todavía no existe el archivo de ajustes de Roblox. Abre Roblox una vez, ciérralo y vuelve a intentarlo.
+mx: Límite de FPS: todavía no existe el archivo de configuración de Roblox. Abre Roblox una vez, ciérralo y vuelve a intentarlo.
+pt: Limite de FPS: o ficheiro de definições do Roblox ainda não existe. Abre o Roblox uma vez, fecha-o e tenta outra vez.
+br: Limite de FPS: o arquivo de configurações do Roblox ainda não existe. Abra o Roblox uma vez, feche e tente de novo.
+fr: Limite de FPS : le fichier de réglages de Roblox n'existe pas encore. Ouvre Roblox une fois, ferme-le et réessaie.
+
+en: Could not write the FPS limit.
+ro: Nu am reușit să scriu limita de FPS.
+es: No he podido escribir el límite de FPS.
+mx: No pude escribir el límite de FPS.
+pt: Não consegui escrever o limite de FPS.
+br: Não consegui gravar o limite de FPS.
+fr: Impossible d'écrire la limite de FPS.
+
+en: | (Roblox had put %s back: the phone may not accept it.)|
+ro: | (Roblox pusese la loc %s: poate telefonul nu o acceptă.)|
+es: | (Roblox había vuelto a poner %s: quizá el teléfono no lo acepta.)|
+mx: | (Roblox había vuelto a poner %s: quizá el celular no lo acepta.)|
+pt: | (O Roblox tinha voltado a pôr %s: talvez o telemóvel não o aceite.)|
+br: | (O Roblox tinha voltado a colocar %s: talvez o celular não aceite.)|
+fr: | (Roblox avait remis %s : le téléphone ne l'accepte peut-être pas.)|
+
+en: FPS limit: already Roblox's own.
+ro: Limită FPS: este deja cea a Roblox.
+es: Límite de FPS: ya es el de Roblox.
+pt: Limite de FPS: já é o do Roblox.
+fr: Limite de FPS : c'est déjà celle de Roblox.
+
+en: FPS limit: %d. Open Roblox to try it; to see the FPS use the phone's counter (Game Booster, Game Turbo or similar).
+ro: Limită FPS: %d. Deschide Roblox ca s-o încerci; ca să vezi FPS-ul folosește contorul telefonului (Game Booster, Game Turbo sau ceva asemănător).
+es: Límite de FPS: %d. Abre Roblox para probarlo; para ver los FPS usa el contador del teléfono (Game Booster, Game Turbo o similares).
+mx: Límite de FPS: %d. Abre Roblox para probarlo; para ver los FPS usa el contador del celular (Game Booster, Game Turbo o similares).
+pt: Limite de FPS: %d. Abre o Roblox para experimentar; para ver os FPS usa o contador do telemóvel (Game Booster, Game Turbo ou semelhantes).
+br: Limite de FPS: %d. Abra o Roblox para testar; para ver os FPS use o contador do celular (Game Booster, Game Turbo ou parecidos).
+fr: Limite de FPS : %d. Ouvre Roblox pour l'essayer ; pour voir les FPS utilise le compteur du téléphone (Game Booster, Game Turbo ou autre).
+
+en: Roblox's original FPS limit restored.
+ro: Limita de FPS originală a Roblox a fost restaurată.
+es: Límite de FPS original de Roblox restaurado.
+pt: Limite de FPS original do Roblox reposto.
+br: Limite de FPS original do Roblox restaurado.
+fr: Limite de FPS d'origine de Roblox restaurée.

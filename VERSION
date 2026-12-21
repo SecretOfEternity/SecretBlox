@@ -1,8 +1,8 @@
-build=25
-version=1.11.3 alpha
-notes_it=Novità: la cronologia degli aggiornamenti dentro SecretBlox (pulsante "Novità"), con tutto quello che è cambiato dalla 1.0. Prima: la finestra completa su Mac e Linux, l'app per Android, motion blur in beta, ottimizzazione di Roblox su Android col root.
-notes_en=New: the update log inside SecretBlox ("What's new" button), with everything that changed since 1.0. Before: the full window on Mac and Linux, the Android app, motion blur in beta, Roblox optimization on Android with root.
-notes_ro=Nou: istoricul actualizărilor în SecretBlox (butonul "Noutăți"), cu tot ce s-a schimbat de la 1.0. Înainte: fereastra completă pe Mac și Linux, aplicația Android, motion blur în beta, optimizarea Roblox pe Android cu root.
-notes_es=Novedades: el historial de actualizaciones dentro de SecretBlox (botón "Novedades"), con todo lo que cambió desde la 1.0. Antes: la ventana completa en Mac y Linux, la app para Android, motion blur en beta, optimización de Roblox en Android con root.
-notes_pt=Novidades: o histórico de atualizações dentro do SecretBlox (botão "Novidades"), com tudo o que mudou desde a 1.0. Antes: a janela completa no Mac e no Linux, a app para Android, motion blur em beta, otimização do Roblox no Android com root.
-notes_fr=Nouveautés : l'historique des mises à jour dans SecretBlox (bouton « Nouveautés »), avec tout ce qui a changé depuis la 1.0. Avant : la fenêtre complète sur Mac et Linux, l'app Android, motion blur en bêta, optimisation de Roblox sur Android avec le root.
+build=26
+version=1.11.4 alpha
+notes_it=Novità: su Android col root "Limite FPS (prova)": scrive 90, 120 o 144 FPS nelle impostazioni di Roblox, senza toccare il gioco (il telefono potrebbe ignorarlo). In più la cronologia degli aggiornamenti dentro SecretBlox (pulsante "Novità").
+notes_en=New: on Android with root, "FPS limit (test)": it writes 90, 120 or 144 FPS into Roblox's settings without touching the game (the phone may ignore it). Plus the update log inside SecretBlox ("What's new" button).
+notes_ro=Nou: pe Android cu root, "Limită FPS (test)": scrie 90, 120 sau 144 FPS în setările Roblox fără să atingă jocul (telefonul o poate ignora). Plus istoricul actualizărilor în SecretBlox (butonul "Noutăți").
+notes_es=Novedades: en Android con root, "Límite de FPS (prueba)": escribe 90, 120 o 144 FPS en los ajustes de Roblox sin tocar el juego (el teléfono puede ignorarlo). Además, el historial de actualizaciones dentro de SecretBlox (botón "Novedades").
+notes_pt=Novidades: no Android com root, "Limite de FPS (teste)": escreve 90, 120 ou 144 FPS nas definições do Roblox sem mexer no jogo (o telemóvel pode ignorá-lo). E o histórico de atualizações dentro do SecretBlox (botão "Novidades").
+notes_fr=Nouveautés : sur Android avec le root, « Limite de FPS (essai) » : écrit 90, 120 ou 144 FPS dans les réglages de Roblox sans toucher au jeu (le téléphone peut l'ignorer). Et l'historique des mises à jour dans SecretBlox (bouton « Nouveautés »).

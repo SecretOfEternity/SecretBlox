@@ -4,7 +4,7 @@ ManifestDPIAware true
 SetCompressor /SOLID lzma
 
 !define APPNAME "SecretBlox"
-!define VERSION "1.11.3 alpha"
+!define VERSION "1.11.4 alpha"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\SecretBlox"
 
 Name "${APPNAME}"
@@ -15,7 +15,7 @@ RequestExecutionLevel user
 BrandingText "SecretBlox ${VERSION}"
 SetFont "Comic Sans MS" 9
 
-VIProductVersion "1.11.3.0"
+VIProductVersion "1.11.4.0"
 VIAddVersionKey "ProductName" "SecretBlox"
 VIAddVersionKey "FileDescription" "SecretBlox Setup"
 VIAddVersionKey "FileVersion" "${VERSION}"

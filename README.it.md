@@ -4,7 +4,7 @@
 
 <h1 align="center">SecretBlox <sup>alpha</sup></h1>
 
-<p align="center"><b>Alpha (1.11.3):</b> funziona, ma è ancora in prova. <b>Il motion blur è in beta</b> ed è spento finché non lo accendi tu: con pochi FPS può dare problemi visivi, quindi si consigliano <b>almeno 120 FPS</b>. Su Windows e Mac viene disegnato con un fotogramma di ritardo: sotto i 110 FPS circa la scia si accorcia da sola, e sotto i 50 sparisce.</p>
+<p align="center"><b>Alpha (1.11.4):</b> funziona, ma è ancora in prova. <b>Il motion blur è in beta</b> ed è spento finché non lo accendi tu: con pochi FPS può dare problemi visivi, quindi si consigliano <b>almeno 120 FPS</b>. Su Windows e Mac viene disegnato con un fotogramma di ritardo: sotto i 110 FPS circa la scia si accorcia da sola, e sotto i 50 sparisce.</p>
 
 <p align="center">
   Launcher, scelta dei server, motion blur (beta) e ottimizzazione automatica per Roblox: Windows, Mac, Linux e Android.<br>
@@ -71,7 +71,7 @@ Nel menu delle applicazioni trovi **SecretBlox**: apre la finestra (ultimi gioch
 
 Dalla 1.11.3 l'app è firmata con la chiave di SecretBlox, così le nuove versioni si installano sopra la vecchia. Se avevi installato la 1.11, 1.11.1 o 1.11.2, disinstallala una volta prima di installare la 1.11.3 (se hai usato l'ottimizzazione col root, premi prima "Ripristina originali").
 
-Con il root (Magisk o KernelSU) SecretBlox ottimizza anche Roblox sul telefono, con gli stessi profili e scelte dei computer: solo FastFlag permesse da Roblox, e "Ripristina originali" rimette ogni valore che ha cambiato. Senza root Android non lascia cambiare Roblox a nessuna app. Su Android non c'è il motion blur: dovrebbe registrare lo schermo e disegnare sopra il gioco con un fotogramma di ritardo a 60 FPS.
+Con il root (Magisk o KernelSU) SecretBlox ottimizza anche Roblox sul telefono, con gli stessi profili e scelte dei computer: solo FastFlag permesse da Roblox, e "Ripristina originali" rimette ogni valore che ha cambiato. "Limite FPS (prova)" scrive 90, 120 o 144 FPS nelle impostazioni di Roblox stesse (l'impostazione che c'è nel menu su PC): Roblox sul telefono potrebbe ignorarlo e restare a 60. Senza root Android non lascia cambiare Roblox a nessuna app. Su Android non c'è il motion blur: dovrebbe registrare lo schermo e disegnare sopra il gioco con un fotogramma di ritardo a 60 FPS.
 
 ---
 

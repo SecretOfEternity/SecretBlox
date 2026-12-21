@@ -2,6 +2,10 @@
 
 Tutte le versioni, dalla più nuova. In inglese: [CHANGELOG.md](CHANGELOG.md). La stessa cronologia è dentro SecretBlox ("Novità"), in ogni lingua del programma.
 
+## 1.11.4 alpha — 21/12/2026
+
+- Android, col root: "Limite FPS (prova)". Scrive 90, 120 o 144 FPS (fin dove arriva il tuo schermo) nelle impostazioni di Roblox, le stesse che usa il menu su PC, senza toccare il gioco. Roblox sul telefono potrebbe ignorarlo e restare a 60; "Ripristina originali" rimette il valore di prima.
+
 ## 1.11.3 alpha — 21/12/2026
 
 - La cronologia degli aggiornamenti (questa) è dentro SecretBlox: il pulsante "Novità" su Windows, Mac, Linux e Android. Si apre da sola dopo ogni aggiornamento.

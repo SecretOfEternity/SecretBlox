@@ -4,6 +4,16 @@
 # After a change: python3 i18n/make.py (writes CHANGELOG.md, CHANGELOG.it.md and the copies inside the programs).
 # The newest version here must be the one in VERSION (the CI checks it).
 
+== 1.11.4 alpha | 21/12/2026
+it: Android, col root: "Limite FPS (prova)". Scrive 90, 120 o 144 FPS (fin dove arriva il tuo schermo) nelle impostazioni di Roblox, le stesse che usa il menu su PC, senza toccare il gioco. Roblox sul telefono potrebbe ignorarlo e restare a 60; "Ripristina originali" rimette il valore di prima.
+en: Android, with root: "FPS limit (test)". It writes 90, 120 or 144 FPS (as far as your screen goes) into Roblox's settings, the same ones the PC menu uses, without touching the game. Roblox on the phone may ignore it and stay at 60; "Restore originals" puts the old value back.
+ro: Android, cu root: "Limită FPS (test)". Scrie 90, 120 sau 144 FPS (cât permite ecranul tău) în setările Roblox, aceleași pe care le folosește meniul pe PC, fără să atingă jocul. Roblox pe telefon o poate ignora și rămâne la 60; "Restaurează originalele" pune la loc valoarea de dinainte.
+es: Android, con root: "Límite de FPS (prueba)". Escribe 90, 120 o 144 FPS (hasta donde llegue tu pantalla) en los ajustes de Roblox, los mismos que usa el menú en el PC, sin tocar el juego. Roblox en el teléfono puede ignorarlo y quedarse en 60; "Restaurar originales" vuelve a poner el valor de antes.
+mx: Android, con root: "Límite de FPS (prueba)". Escribe 90, 120 o 144 FPS (hasta donde llegue tu pantalla) en la configuración de Roblox, la misma que usa el menú en la PC, sin tocar el juego. Roblox en el celular puede ignorarlo y quedarse en 60; "Restaurar originales" vuelve a poner el valor de antes.
+pt: Android, com root: "Limite de FPS (teste)". Escreve 90, 120 ou 144 FPS (até onde o teu ecrã chega) nas definições do Roblox, as mesmas que o menu usa no PC, sem mexer no jogo. O Roblox no telemóvel pode ignorá-lo e ficar nos 60; "Repor originais" volta a pôr o valor de antes.
+br: Android, com root: "Limite de FPS (teste)". Grava 90, 120 ou 144 FPS (até onde sua tela chega) nas configurações do Roblox, as mesmas que o menu usa no PC, sem mexer no jogo. O Roblox no celular pode ignorar e ficar em 60; "Restaurar originais" volta o valor de antes.
+fr: Android, avec le root : « Limite de FPS (essai) ». Écrit 90, 120 ou 144 FPS (jusqu'où va ton écran) dans les réglages de Roblox, les mêmes que le menu sur PC, sans toucher au jeu. Roblox sur le téléphone peut l'ignorer et rester à 60 ; « Restaurer l'original » remet la valeur d'avant.
+
 == 1.11.3 alpha | 21/12/2026
 it: La cronologia degli aggiornamenti (questa) è dentro SecretBlox: il pulsante "Novità" su Windows, Mac, Linux e Android. Si apre da sola dopo ogni aggiornamento.
 en: The update log (this one) is inside SecretBlox: the "What's new" button on Windows, Mac, Linux and Android. It opens by itself after every update.

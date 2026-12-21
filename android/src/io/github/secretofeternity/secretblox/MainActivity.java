@@ -77,8 +77,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class MainActivity extends Activity {
-    static final int BUILD = 25;
-    static final String VERSION = "1.11.3 alpha";
+    static final int BUILD = 26;
+    static final String VERSION = "1.11.4 alpha";
     static final String RELEASE = "https://github.com/SecretOfEternity/SecretBlox/releases/latest/download/";
     static final int PURPLE = 0xFF7F00FF, LILAC = 0xFFF3ECFF, ORANGE = 0xFFB04800, PAGE = 0xFFF6F3FB;
 
@@ -479,7 +479,8 @@ public class MainActivity extends Activity {
     };
     static final String[] EXTRA_KEYS = {"DFIntDebugFRMQualityLevelOverride", "FFlagDebugSkyGray"};
 
-    Spinner profileSpinner;
+    Spinner profileSpinner, fpsSpinner;
+    int[] fpsValues;   // the frame rate limits offered (0: Roblox's own, 60), up to the screen's refresh rate
     final Spinner[] optSpinners = new Spinner[5];
     CheckBox voxelBox, skyBox;
     TextView optStatus;
@@ -538,6 +539,39 @@ public class MainActivity extends Activity {
             r.addView(optSpinners[i], new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f));
             c.addView(r);
         }
+        // Frame rate limit (a test): Roblox's own setting, the one the PC menu writes, in Roblox's settings file. The
+        // phone's Roblox may ignore it (it is held at 60 FPS); nothing in the game is touched.
+        float maxHz = 60;
+        try {
+            for (android.view.Display.Mode mode : getWindowManager().getDefaultDisplay().getSupportedModes())
+                maxHz = Math.max(maxHz, mode.getRefreshRate());
+        } catch (Exception e) { }
+        ArrayList<Integer> fv = new ArrayList<Integer>();
+        fv.add(0);
+        for (int hz : new int[] {90, 120, 144}) if (hz <= maxHz + 1) fv.add(hz);
+        fpsValues = new int[fv.size()];
+        String[] fpsItems = new String[fv.size()];
+        int fpsSel = 0;
+        for (int i = 0; i < fpsValues.length; i++) {
+            fpsValues[i] = fv.get(i);
+            fpsItems[i] = i == 0 ? T("Come Roblox (60)", "Like Roblox (60)") : fpsValues[i] + " FPS";
+            if (fpsValues[i] == prefs.getInt("fpsCap", 0)) fpsSel = i;
+        }
+        LinearLayout fr = row();
+        fr.addView(text(T("Limite FPS (prova)", "FPS limit (test)"), 14, false),
+                   new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        fpsSpinner = spinner(fpsItems, fpsSel);
+        fr.addView(fpsSpinner, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f));
+        c.addView(fr);
+        TextView fpsNote = text(String.format(Locale.ROOT,
+            T("Prova: scrive il limite FPS nelle impostazioni di Roblox (le stesse che usa il PC), senza toccare il gioco. "
+              + "Roblox sul telefono potrebbe ignorarlo e restare a 60. Il tuo schermo arriva a %d Hz. Più FPS = più batteria e calore.",
+              "A test: it writes the FPS limit into Roblox's settings (the same ones the PC uses), without touching the game. "
+              + "Roblox on the phone may ignore it and stay at 60. Your screen goes up to %d Hz. More FPS = more battery and heat."),
+            Math.round(maxHz)), 12, false);
+        fpsNote.setTextColor(ORANGE);
+        fpsNote.setPadding(0, dp(4), 0, 0);
+        c.addView(fpsNote);
         voxelBox = new CheckBox(this);
         voxelBox.setText(T("Luce più semplice (+FPS)", "Simpler lighting (+FPS)"));
         voxelBox.setTypeface(comic);
@@ -563,12 +597,13 @@ public class MainActivity extends Activity {
                 SharedPreferences.Editor e = prefs.edit().putInt("profile", profileSpinner.getSelectedItemPosition());
                 String[] k = {"detail", "textures", "grass", "msaa", "lod"};
                 for (int i = 0; i < k.length; i++) e.putInt(k[i], optSpinners[i].getSelectedItemPosition());
-                e.putBoolean("voxel", voxelBox.isChecked()).putBoolean("sky", skyBox.isChecked()).apply();
-                writeFlags(false);
+                e.putBoolean("voxel", voxelBox.isChecked()).putBoolean("sky", skyBox.isChecked());
+                e.putInt("fpsCap", fpsValues[Math.max(0, fpsSpinner.getSelectedItemPosition())]).apply();
+                writeFlags(false, null);
             }
         });
         restore.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { writeFlags(true); }
+            public void onClick(View v) { writeFlags(true, null); }
         });
         return c;
     }
@@ -635,13 +670,24 @@ public class MainActivity extends Activity {
     }
 
     // restore: false writes SecretBlox's flags, true puts back the values it had changed. Every other flag stays.
-    void writeFlags(final boolean restore) {
+    // closeRoblox: null = not asked yet; the FPS limit can only be changed with Roblox closed (it writes its settings
+    // back when it closes), so if it is open the player is asked first.
+    void writeFlags(final boolean restore, final Boolean closeRoblox) {
         optStatus.setText(T("Chiedo il root...", "Asking for root..."));
         new Thread(new Runnable() {
             public void run() {
                 String msg;
                 try {
                     String check = su("id; [ -d /data/data/" + RBX_PKG + " ] && echo ROBLOX_OK");
+                    final boolean fpsChange = restore ? prefs.contains("fpsBackup")
+                                                      : prefs.getInt("fpsCap", 0) > 0 || prefs.contains("fpsBackup");
+                    if (check != null && check.contains("uid=0") && check.contains("ROBLOX_OK") && fpsChange
+                        && closeRoblox == null && robloxRunning()) {
+                        ui.post(new Runnable() {
+                            public void run() { askCloseRoblox(restore); }
+                        });
+                        return;
+                    }
                     if (check == null || !check.contains("uid=0")) {
                         msg = T("Niente root: il telefono non ce l'ha o hai rifiutato. Senza root Android non lascia cambiare Roblox.",
                                 "No root: the phone does not have it, or it was refused. Without root Android does not let anyone change Roblox.");
@@ -681,6 +727,14 @@ public class MainActivity extends Activity {
                                           : T("Fatto. Vale dal prossimo avvio di Roblox (chiudilo dalle app recenti).",
                                               "Done. It takes effect the next time Roblox starts (close it from the recent apps).");
                         }
+                        if (fpsChange) {
+                            if (Boolean.FALSE.equals(closeRoblox))
+                                msg += "\n" + T("Limite FPS non cambiato: Roblox è aperto.", "FPS limit not changed: Roblox is open.");
+                            else {
+                                if (Boolean.TRUE.equals(closeRoblox)) su("am force-stop " + RBX_PKG + "; sleep 1; echo END");
+                                msg += "\n" + writeFpsCap(restore ? 0 : prefs.getInt("fpsCap", 0));
+                            }
+                        }
                     }
                 } catch (Exception e) {
                     msg = T("Non sono riuscito a scrivere le FastFlag di Roblox.", "Could not write Roblox's FastFlags.");
@@ -691,6 +745,99 @@ public class MainActivity extends Activity {
                 });
             }
         }).start();
+    }
+
+    // ---- the FPS limit (a test): Roblox's own setting, FramerateCap in its settings file (GlobalBasicSettings_N.xml,
+    // the file Roblox's settings menu writes, also on the PC). The original value is kept and put back by "Restore".
+    static final Pattern CAP = Pattern.compile("<int name=\"FramerateCap\">(-?\\d+)</int>");
+
+    // Roblox's settings file with FramerateCap set to target (null: the element taken out)
+    static String setCap(String x, String target) {
+        Matcher m = CAP.matcher(x);
+        if (m.find())
+            return target == null ? x.replaceFirst("\\s*" + Pattern.quote(m.group(0)), "")
+                                  : x.replace(m.group(0), "<int name=\"FramerateCap\">" + target + "</int>");
+        if (target == null) return x;
+        return x.replaceFirst("<Properties>",
+                              Matcher.quoteReplacement("<Properties>\n\t\t\t<int name=\"FramerateCap\">" + target + "</int>"));
+    }
+
+    static boolean robloxRunning() {
+        String r = su("pidof " + RBX_PKG + " 2>/dev/null; echo END");
+        return r != null && r.replace("END", "").trim().matches("[0-9 ]+");
+    }
+
+    void askCloseRoblox(final boolean restore) {
+        new AlertDialog.Builder(this)
+            .setMessage(T("Roblox è aperto: per cambiare il limite FPS va chiuso, altrimenti quando si chiude rimette il suo. "
+                          + "Chiudo Roblox adesso?",
+                          "Roblox is open: to change the FPS limit it has to be closed, or it puts its own back when it closes. "
+                          + "Close Roblox now?"))
+            .setPositiveButton(T("Chiudi Roblox", "Close Roblox"), new DialogInterface.OnClickListener() {
+                public void onClick(DialogInterface d, int w) { writeFlags(restore, Boolean.TRUE); }
+            })
+            .setNegativeButton(T("Non ora", "Not now"), new DialogInterface.OnClickListener() {
+                public void onClick(DialogInterface d, int w) { writeFlags(restore, Boolean.FALSE); }
+            })
+            .setCancelable(false)
+            .show();
+    }
+
+    // want: the limit to write, 0 = Roblox's original value back. Runs on a background thread (root); says what it did.
+    String writeFpsCap(int want) {
+        try {
+            String found = su("find /data/data/" + RBX_PKG + "/files -maxdepth 3 -name 'GlobalBasicSettings_*.xml' 2>/dev/null | sort; echo END");
+            String path = null;
+            if (found != null)
+                for (String l : found.split("\n"))
+                    if (l.trim().endsWith(".xml")) path = l.trim();
+            if (path == null)
+                return T("Limite FPS: non trovo le impostazioni di Roblox. Apri Roblox una volta, chiudilo e riprova.",
+                         "FPS limit: Roblox's settings file is not there yet. Open Roblox once, close it and try again.");
+            String x = su("cat " + shellQuote(path));
+            if (x == null || !x.contains("<Properties>"))
+                return T("Non sono riuscito a scrivere il limite FPS.", "Could not write the FPS limit.");
+            Matcher m = CAP.matcher(x);
+            String cur = m.find() ? m.group(1) : null;
+            String note = "";
+            int written = prefs.getInt("fpsWritten", 0);
+            if (written > 0 && cur != null && !cur.equals(String.valueOf(written)))   // Roblox put another one back
+                note = String.format(Locale.ROOT, T(" (Roblox aveva rimesso %s: forse sul telefono non lo accetta.)",
+                                                    " (Roblox had put %s back: the phone may not accept it.)"), cur);
+            String backup = prefs.getString("fpsBackup", null);
+            String target;   // null: the element goes away (it was not there)
+            if (want > 0) {
+                if (backup == null) backup = cur == null ? "none" : cur;
+                target = String.valueOf(want);
+            } else {
+                if (backup == null) return T("Limite FPS: già quello di Roblox.", "FPS limit: already Roblox's own.");
+                target = backup.equals("none") ? null : backup;
+            }
+            String y = setCap(x, target);
+            File tmp = new File(getFilesDir(), "gbs.xml");
+            FileOutputStream fo = new FileOutputStream(tmp);
+            fo.write(y.getBytes("UTF-8"));
+            fo.close();
+            String q = shellQuote(path);
+            String done = su("O=$(stat -c %u:%g " + q + ")\n"
+                             + "cat " + shellQuote(tmp.getPath()) + " > " + q + " && chown $O " + q
+                             + " && (restorecon " + q + " 2>/dev/null; true) && echo WRITTEN");
+            tmp.delete();
+            if (done == null || !done.contains("WRITTEN"))
+                return T("Non sono riuscito a scrivere il limite FPS.", "Could not write the FPS limit.");
+            if (want > 0) {
+                prefs.edit().putString("fpsBackup", backup).putInt("fpsWritten", want).apply();
+                return String.format(Locale.ROOT,
+                    T("Limite FPS: %d. Apri Roblox per provarlo; per vedere gli FPS usa il contatore del telefono "
+                      + "(Game Booster, Game Turbo o simili).",
+                      "FPS limit: %d. Open Roblox to try it; to see the FPS use the phone's counter "
+                      + "(Game Booster, Game Turbo or similar)."), want) + note;
+            }
+            prefs.edit().remove("fpsBackup").remove("fpsWritten").apply();
+            return T("Limite FPS originale di Roblox ripristinato.", "Roblox's original FPS limit restored.") + note;
+        } catch (Exception e) {
+            return T("Non sono riuscito a scrivere il limite FPS.", "Could not write the FPS limit.");
+        }
     }
 
     // ---- games: stored in the app, newest first

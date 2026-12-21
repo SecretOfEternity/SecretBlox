@@ -2,6 +2,10 @@
 
 Every version, newest first. In Italian: [CHANGELOG.it.md](CHANGELOG.it.md). The same log is inside SecretBlox ("What's new"), in every language of the program.
 
+## 1.11.4 alpha — 21/12/2026
+
+- Android, with root: "FPS limit (test)". It writes 90, 120 or 144 FPS (as far as your screen goes) into Roblox's settings, the same ones the PC menu uses, without touching the game. Roblox on the phone may ignore it and stay at 60; "Restore originals" puts the old value back.
+
 ## 1.11.3 alpha — 21/12/2026
 
 - The update log (this one) is inside SecretBlox: the "What's new" button on Windows, Mac, Linux and Android. It opens by itself after every update.
