@@ -36,6 +36,6 @@ if [ -z "$KS" ] || [ ! -s "$KS" ]; then
   keytool -genkeypair -keystore "$KS" -storepass "$PASS" -keypass "$PASS" -alias secretblox -keyalg RSA -keysize 2048 \
     -validity 10000 -dname "CN=SecretBlox" >/dev/null 2>&1
 fi
-"$BT/apksigner" sign --ks "$KS" --ks-pass "pass:$PASS" --out SecretBlox-Android.apk build/aligned.apk
+"$BT/apksigner" sign --ks "$KS" --ks-pass "pass:$PASS" --v4-signing-enabled false --out SecretBlox-Android.apk build/aligned.apk
 "$BT/apksigner" verify SecretBlox-Android.apk
 echo "Done / Fatto: $(pwd)/SecretBlox-Android.apk"

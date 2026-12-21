@@ -12,3 +12,4 @@ linux/sorgente/secretblox-gui
 linux/secretblox-gui
 android/build/
 android/SecretBlox-Android.apk
+android/*.idsig
