@@ -445,10 +445,12 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, N
                          y + 134, rw - 32, Settings.d.object(forKey: "updateCheck") as? Bool ?? true, #selector(updToggled))
         versionLabel = label("", rx + 16, y + 160, rw - 32, 48, wrap: true)
         updateBtn = button(T("Aggiorna", "Update"), 12, H - 44, 150, #selector(updateClicked), bold: true)
+        _ = button(T("Novità", "What's new"), 170, H - 44, 130, #selector(changesClicked))
         _ = button(T("Chiudi", "Close"), W - 128, H - 44, 116, #selector(closeClicked))
-        _ = label(T("Su Mac per ora SecretBlox non cambia le impostazioni di Roblox (niente FastFlag).",
-                    "On the Mac SecretBlox does not change Roblox's settings for now (no FastFlags)."),
-                  176, H - 38, W - 176 - 140, 18)
+        let note = label(T("Su Mac per ora SecretBlox non cambia le impostazioni di Roblox (niente FastFlag).",
+                           "On the Mac SecretBlox does not change Roblox's settings for now (no FastFlags)."),
+                         312, H - 45, W - 312 - 140, 34, wrap: true)
+        note.font = NSFont(name: "Comic Sans MS", size: 11.5) ?? NSFont.systemFont(ofSize: 11.5)
         updateVersionLine()
     }
 
@@ -659,7 +661,99 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, N
 
     @objc func updateClicked() { app.downloadUpdate() }
     @objc func openLogClicked() { app.openLog() }
+    @objc func changesClicked() { app.openChanges() }
     @objc func closeClicked() { window.close() }
 }
 
 func SMAppServiceIsOn() -> Bool { SMAppService.mainApp.status == .enabled }
+
+// MARK: - The update log ("What's new")
+
+/// Every version, newest first, in the language in use (changelog.swift, written by i18n/make.py from
+/// i18n/changelog.txt). Opens from the window and the menu, and by itself once after an update.
+final class ChangesWindow: NSObject, NSWindowDelegate {
+    let window: NSWindow
+    static let W: CGFloat = 700, H: CGFloat = 640
+
+    override init() {
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: ChangesWindow.W, height: ChangesWindow.H),
+                          styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+        super.init()
+        window.title = "SecretBlox: " + T("cronologia degli aggiornamenti", "update log")
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        let W = ChangesWindow.W, H = ChangesWindow.H
+        let root = FlippedView(frame: NSRect(x: 0, y: 0, width: W, height: H))
+        window.contentView = root
+
+        let head = NSTextField(wrappingLabelWithString: String(format: T("Tutte le versioni, dalla più nuova. Tu hai la %@.",
+                                                                         "Every version, newest first. You have %@."), sbVersion))
+        head.font = comicBold
+        head.frame = NSRect(x: 16, y: 14, width: W - 32, height: 20)
+        root.addSubview(head)
+
+        let scroll = NSScrollView(frame: NSRect(x: 16, y: 44, width: W - 32, height: H - 44 - 58))
+        scroll.hasVerticalScroller = true
+        scroll.borderType = .noBorder
+        scroll.drawsBackground = false
+        let text = NSTextView(frame: NSRect(x: 0, y: 0, width: scroll.contentSize.width, height: scroll.contentSize.height))
+        text.isEditable = false
+        text.isSelectable = true
+        text.drawsBackground = false
+        text.textContainerInset = NSSize(width: 0, height: 4)
+        text.autoresizingMask = [.width]
+        text.isVerticallyResizable = true
+        text.isHorizontallyResizable = false
+        text.minSize = NSSize(width: 0, height: scroll.contentSize.height)
+        text.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        text.textContainer?.widthTracksTextView = true
+        text.textStorage?.setAttributedString(ChangesWindow.attributed())
+        scroll.documentView = text
+        root.addSubview(scroll)
+
+        let close = NSButton(title: T("Chiudi", "Close"), target: self, action: #selector(closeClicked))
+        close.font = comic
+        close.bezelStyle = .rounded
+        close.keyEquivalent = "\r"
+        close.frame = NSRect(x: W - 128, y: H - 44, width: 116, height: 30)
+        root.addSubview(close)
+        window.center()
+    }
+
+    static func attributed() -> NSAttributedString {
+        let langs = ["it", "en", "ro", "es", "es-MX", "pt", "pt-BR", "fr", "fr-CA"]
+        let all = changelogText[langs.firstIndex(of: currentLang) ?? 1]
+        let out = NSMutableAttributedString()
+        let headFont = NSFont(name: "Comic Sans MS Bold", size: 15) ?? NSFont.boldSystemFont(ofSize: 15)
+        let purple = NSColor(calibratedRed: 0.41, green: 0, blue: 0.84, alpha: 1)
+        var first = true
+        for raw in all.split(separator: "\n", omittingEmptySubsequences: true) {
+            let line = String(raw)
+            let p = NSMutableParagraphStyle()
+            if line.hasPrefix("\u{2022} ") {
+                p.firstLineHeadIndent = 4
+                p.headIndent = 20
+                p.tabStops = [NSTextTab(textAlignment: .left, location: 20)]
+                p.paragraphSpacing = 5
+                out.append(NSAttributedString(string: "\u{2022}\t" + String(line.dropFirst(2)) + "\n",
+                                              attributes: [.font: comic, .foregroundColor: NSColor.labelColor,
+                                                           .paragraphStyle: p]))
+            } else {
+                p.paragraphSpacingBefore = first ? 0 : 14
+                p.paragraphSpacing = 5
+                out.append(NSAttributedString(string: line + "\n",
+                                              attributes: [.font: headFont, .foregroundColor: purple, .paragraphStyle: p]))
+                first = false
+            }
+        }
+        return out
+    }
+
+    func show() {
+        Settings.d.set(sbBuild, forKey: "changesSeen")
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    @objc func closeClicked() { window.close() }
+}

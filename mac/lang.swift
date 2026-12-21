@@ -12,6 +12,7 @@ let trText: [String: [String?]] = {
     d["Download"] = ["Descarcă", "Descargar", nil, "Transferir", "Baixar", "Télécharger", nil]
     d["Download the new zip? Then open the app inside it and move it to Applications in place of the old one (quit SecretBlox from its menu first)."] = ["Descarci noul zip? Apoi deschide aplicația din el și mut-o în Aplicații în locul celei vechi (mai întâi închide SecretBlox din meniul lui).", "¿Descargar el nuevo zip? Luego abre la app que contiene y muévela a Aplicaciones en lugar de la antigua (antes cierra SecretBlox desde su menú).", nil, "Transferir o novo zip? Depois abre a app que está lá dentro e move-a para Aplicações no lugar da antiga (antes fecha o SecretBlox no menu dele).", "Baixar o novo zip? Depois abra o app que está dentro dele e mova para Aplicativos no lugar do antigo (antes feche o SecretBlox pelo menu dele).", "Télécharger le nouveau zip ? Ouvre ensuite l'app qu'il contient et déplace-la dans Applications à la place de l'ancienne (quitte d'abord SecretBlox depuis son menu).", nil]
     d["Error: Metal not available"] = ["Eroare: Metal nu este disponibil", "Error: Metal no disponible", nil, "Erro: Metal indisponível", nil, "Erreur : Metal indisponible", nil]
+    d["Every version, newest first. You have %@."] = ["Toate versiunile, de la cea mai nouă. Tu ai %@.", "Todas las versiones, de la más nueva a la más antigua. Tienes la %@.", nil, "Todas as versões, da mais recente para a mais antiga. Tens a %@.", "Todas as versões, da mais recente para a mais antiga. Você tem a %@.", "Toutes les versions, de la plus récente à la plus ancienne. Tu as la %@.", nil]
     d["Fewest players"] = ["Cei mai puțini jucători", "Menos jugadores", nil, "Menos jogadores", nil, "Moins de joueurs", nil]
     d["Game %lld"] = ["Joc %lld", "Juego %lld", nil, "Jogo %lld", nil, "Jeu %lld", nil]
     d["General"] = ["General", "General", nil, "Geral", nil, "Général", nil]
@@ -67,8 +68,10 @@ let trText: [String: [String?]] = {
     d["Update to %@…"] = ["Actualizează la %@…", "Actualizar a %@…", nil, "Atualizar para %@…", nil, "Mettre à jour vers %@…", nil]
     d["Updates"] = ["Actualizări", "Actualizaciones", nil, "Atualizações", nil, "Mises à jour", nil]
     d["Waiting for Roblox"] = ["Aștept Roblox", "Esperando a Roblox", nil, "À espera do Roblox", "Esperando o Roblox", "En attente de Roblox", nil]
+    d["What's new"] = ["Noutăți", "Novedades", nil, "Novidades", nil, "Nouveautés", nil]
     d["an hour ago"] = ["acum o oră", "hace una hora", nil, "há uma hora", nil, "il y a une heure", nil]
     d["just now"] = ["chiar acum", "ahora mismo", nil, "agora mesmo", nil, "à l'instant", nil]
+    d["update log"] = ["istoricul actualizărilor", "historial de actualizaciones", nil, "histórico de atualizações", nil, "historique des mises à jour", nil]
     d["yesterday"] = ["ieri", "ayer", nil, "ontem", nil, "hier", nil]
     return d
 }()

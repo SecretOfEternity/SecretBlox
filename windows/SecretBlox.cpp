@@ -39,6 +39,7 @@
 #include <winhttp.h>
 #include <bcrypt.h>
 #include <wincodec.h>
+#include <richedit.h>
 #include <algorithm>
 #include <string>
 #include <string_view>
@@ -961,8 +962,8 @@ struct Gpu {
 static Gpu g;
 // The version: the build number decides which is newer (the update check compares it with the one published on
 // GitHub next to the downloads); the name is what people see. Both must match the VERSION file (CI checks it).
-#define SB_BUILD 24
-#define SB_VERSION L"1.11.2 alpha"
+#define SB_BUILD 25
+#define SB_VERSION L"1.11.3 alpha"
 
 static HWND g_overlay;
 static LARGE_INTEGER g_freq;
@@ -2693,6 +2694,7 @@ static bool JoinRoblox(long long place, const std::string& job) {   // job empty
 #define IDC_UPDCHECK 115
 #define IDC_UPDATE 116
 #define IDC_VERSION 117
+#define IDC_CHANGES 120
 #define WM_REOPEN_SETTINGS (WM_APP + 7)
 
 static HWND g_settings;
@@ -3106,6 +3108,133 @@ static void FillOptions(HWND h) {
     CheckDlgButton(h, IDC_GPU, g_adv.gpu ? BST_CHECKED : BST_UNCHECKED);
 }
 
+// ---------------------------------------------------------------- the update log ("What's new")
+// Every version, newest first, in the language in use (changelog.inc, written by i18n/make.py from i18n/changelog.txt).
+// Opens from the settings window and the tray menu, and by itself once after an update.
+#include "changelog.inc"
+static HWND g_changes;
+static HFONT g_chgFont, g_chgFontBold;
+
+static void FillChanges(HWND re, int dpi) {
+    const WCHAR* all = kChangelog[Clamp(g_lang, 1, 9) - 1];
+    int sys = GetDpiForSystem();   // the log's letters are sized in points at the system's scale
+    SendMessageW(re, EM_SETBKGNDCOLOR, 0, GetSysColor(COLOR_WINDOW));
+    SendMessageW(re, EM_SETTARGETDEVICE, 0, 0);   // lines wrap at the window's edge
+    std::wstring_view rest(all);
+    bool first = true;
+    while (!rest.empty()) {
+        size_t e = rest.find(L'\n');
+        std::wstring line(rest.substr(0, e));
+        rest = e == std::wstring_view::npos ? std::wstring_view() : rest.substr(e + 1);
+        if (line.empty()) continue;   // the gap before a version is its space above
+        bool point = line.rfind(L"\x2022 ", 0) == 0;
+        if (point) line.erase(0, 2);
+        if (!first) SendMessageW(re, EM_REPLACESEL, FALSE, (LPARAM)L"\r");   // a new paragraph, then its look
+        PARAFORMAT2 pf = {};
+        pf.cbSize = sizeof(pf);
+        pf.dwMask = PFM_NUMBERING | PFM_STARTINDENT | PFM_OFFSET | PFM_SPACEBEFORE | PFM_SPACEAFTER;
+        pf.wNumbering = point ? PFN_BULLET : 0;
+        pf.dxStartIndent = point ? 160 : 0;
+        pf.dxOffset = point ? 280 : 0;
+        pf.dySpaceBefore = point ? 50 : first ? 0 : 280;
+        pf.dySpaceAfter = point ? 0 : 60;
+        SendMessageW(re, EM_SETPARAFORMAT, 0, (LPARAM)&pf);
+        CHARFORMAT2W cf = {};
+        cf.cbSize = sizeof(cf);
+        cf.dwMask = CFM_FACE | CFM_SIZE | CFM_BOLD | CFM_COLOR | CFM_CHARSET;
+        cf.dwEffects = point ? 0 : CFE_BOLD;
+        cf.yHeight = MulDiv(point ? 190 : 220, dpi, sys);   // twips: 9.5 and 11 points
+        cf.crTextColor = point ? GetSysColor(COLOR_WINDOWTEXT) : RGB(104, 0, 214);
+        cf.bCharSet = DEFAULT_CHARSET;
+        wcscpy_s(cf.szFaceName, LF_FACESIZE, L"Comic Sans MS");
+        SendMessageW(re, EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&cf);
+        SendMessageW(re, EM_REPLACESEL, FALSE, (LPARAM)line.c_str());
+        first = false;
+    }
+    SendMessageW(re, EM_SETREADONLY, TRUE, 0);
+    SendMessageW(re, EM_SETSEL, 0, 0);
+    SendMessageW(re, WM_VSCROLL, SB_TOP, 0);
+}
+
+static LRESULT CALLBACK ChangesProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
+    switch (msg) {
+        case WM_CTLCOLORSTATIC:
+        case WM_CTLCOLORBTN:
+            SetBkColor((HDC)wp, GetSysColor(COLOR_WINDOW));
+            return (LRESULT)GetSysColorBrush(COLOR_WINDOW);
+        case WM_COMMAND:
+            if (LOWORD(wp) == IDCANCEL || LOWORD(wp) == IDOK) DestroyWindow(h);
+            return 0;
+        case WM_CLOSE:
+            DestroyWindow(h);
+            return 0;
+        case WM_DESTROY:
+            g_changes = nullptr;
+            return 0;
+        case WM_NCDESTROY:
+            if (g_chgFont) DeleteObject(g_chgFont);
+            if (g_chgFontBold) DeleteObject(g_chgFontBold);
+            g_chgFont = g_chgFontBold = nullptr;
+            break;
+    }
+    return DefWindowProcW(h, msg, wp, lp);
+}
+
+static void ShowChanges() {
+    SaveInt(L"changes_seen", SB_BUILD);
+    if (g_changes) {
+        ShowWindow(g_changes, SW_RESTORE);
+        SetForegroundWindow(g_changes);
+        return;
+    }
+    static bool loaded = LoadLibraryW(L"Msftedit.dll") != nullptr;
+    if (!loaded) return;
+    const int W = 700, H = 640;
+    DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+    RECT wa;
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
+    RECT r;
+    int dpi;
+    for (dpi = GetDpiForSystem();; dpi -= 4) {   // smaller when it would not fit the screen, like the settings window
+        r = RECT{0, 0, MulDiv(W, dpi, 96), MulDiv(H, dpi, 96)};
+        AdjustWindowRectExForDpi(&r, style, FALSE, 0, dpi);
+        if ((r.bottom - r.top <= wa.bottom - wa.top && r.right - r.left <= wa.right - wa.left) || dpi <= 64) break;
+    }
+    auto S = [dpi](int v) { return MulDiv(v, dpi, 96); };
+    int ww = r.right - r.left, wh = r.bottom - r.top;
+    RECT over = wa;   // in front of the settings window when it is open, else in the middle of the screen
+    if (g_settings && !IsIconic(g_settings)) GetWindowRect(g_settings, &over);
+    int wx = std::clamp((int)(over.left + over.right - ww) / 2, (int)wa.left, std::max((int)wa.left, (int)wa.right - ww));
+    int wy = std::clamp((int)(over.top + over.bottom - wh) / 2, (int)wa.top, std::max((int)wa.top, (int)wa.bottom - wh));
+    WCHAR title[160];
+    swprintf_s(title, L"SecretBlox: %s", TR(L"cronologia degli aggiornamenti", L"update log"));
+    g_changes = CreateWindowExW(0, L"SecretBloxChanges", title, style, wx, wy, ww, wh, g_settings, nullptr, g_inst, nullptr);
+    if (!g_changes) return;
+    g_chgFont = CreateFontW(-MulDiv(9, dpi, 72), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0,
+                            L"Comic Sans MS");
+    g_chgFontBold = CreateFontW(-MulDiv(9, dpi, 72), 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY,
+                                0, L"Comic Sans MS");
+    auto Make = [&](const WCHAR* cls, const WCHAR* text, DWORD st, int x, int y, int w, int hh, int id, HFONT f) {
+        HWND c = CreateWindowExW(0, cls, text, WS_CHILD | WS_VISIBLE | st, S(x), S(y), S(w), S(hh), g_changes,
+                                 (HMENU)(INT_PTR)id, g_inst, nullptr);
+        SendMessageW(c, WM_SETFONT, (WPARAM)f, TRUE);
+        return c;
+    };
+    WCHAR head[200];
+    swprintf_s(head, TR(L"Tutte le versioni, dalla più nuova. Tu hai la %s.", L"Every version, newest first. You have %s."),
+               SB_VERSION);
+    Make(L"STATIC", head, SS_LEFT | SS_NOPREFIX, 16, 14, W - 32, 22, 0, g_chgFontBold);
+    HWND re = Make(L"RICHEDIT50W", L"", ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL | WS_TABSTOP, 16, 44, W - 32, H - 44 - 56,
+                   0, g_chgFont);
+    FillChanges(re, dpi);
+    HWND close = Make(L"BUTTON", TR(L"Chiudi", L"Close"), BS_DEFPUSHBUTTON | WS_TABSTOP, W - 16 - 116, H - 42, 116, 28,
+                      IDCANCEL, g_chgFont);
+    ShowWindow(g_changes, SW_SHOW);
+    SetForegroundWindow(g_changes);
+    SetFocus(close);
+    Log("update log opened (build %d)", SB_BUILD);
+}
+
 static LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
         // The window has one size (its controls do not move): restoring it from the taskbar, snapping or a window tool
@@ -3298,6 +3427,9 @@ static LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                     StartUpdate();
                     UpdateVersionLine();
                     break;
+                case IDC_CHANGES:
+                    ShowChanges();
+                    break;
                 case IDC_CLOSE:
                     DestroyWindow(h);
                     break;
@@ -3443,6 +3575,7 @@ static void ShowSettings() {
     SendMessageW(uc, BM_SETCHECK, g_updCheck ? BST_CHECKED : BST_UNCHECKED, 0);
     Ctl(L"STATIC", L"", SS_LEFT, ix, y + 48, iw, 54, IDC_VERSION);
     Ctl(L"BUTTON", TR(L"Aggiorna", L"Update"), WS_TABSTOP, lx, H - 50, 150, 28, IDC_UPDATE, true);
+    Ctl(L"BUTTON", TR(L"Novità", L"What's new"), WS_TABSTOP, lx + 158, H - 50, 118, 28, IDC_CHANGES);
     Ctl(L"BUTTON", TR(L"Chiudi", L"Close"), WS_TABSTOP, lx + lw - 116, H - 50, 116, 28, IDC_CLOSE);
     if (g_updCheck && GetTickCount64() - g_updLastCheck > 120000) CheckForUpdate();   // a new version shows up at once
 
@@ -3511,6 +3644,7 @@ static void ShowSettings() {
 #define ID_TOGGLE 1
 #define ID_SETTINGS 2
 #define ID_EXIT 3
+#define ID_CHANGES 4
 static NOTIFYICONDATAW g_tray;
 static bool g_quit;
 static UINT g_taskbarCreated;
@@ -3571,6 +3705,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 AppendMenuW(m, MF_STRING, ID_SETTINGS, TR(L"Apri SecretBlox", L"Open SecretBlox"));
                 AppendMenuW(m, MF_STRING | (g_enabled ? MF_CHECKED : 0), ID_TOGGLE,
                             TR(L"Motion blur attivo\tCtrl+Alt+B", L"Motion blur on\tCtrl+Alt+B"));
+                AppendMenuW(m, MF_STRING, ID_CHANGES, TR(L"Novità", L"What's new"));
                 AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
                 AppendMenuW(m, MF_STRING, ID_EXIT, TR(L"Esci", L"Quit"));
                 SetMenuDefaultItem(m, ID_SETTINGS, FALSE);
@@ -3581,16 +3716,23 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 DestroyMenu(m);
                 if (cmd == ID_TOGGLE) { g_enabled = !g_enabled; SaveEnabled(); UpdateTray(); }
                 if (cmd == ID_SETTINGS) ShowSettings();
+                if (cmd == ID_CHANGES) ShowChanges();
                 if (cmd == ID_EXIT) g_quit = true;
             }
             return 0;
         case WM_DISPLAYCHANGE:
             FreeGpu();   // set up again on the next frame
             return 0;
-        case WM_REOPEN_SETTINGS:
+        case WM_REOPEN_SETTINGS: {
+            bool changes = g_changes != nullptr;   // the update log goes with it (it belongs to the settings window)
             if (g_settings) DestroyWindow(g_settings);
             ShowSettings();
+            if (changes) {
+                if (g_changes) DestroyWindow(g_changes);
+                ShowChanges();
+            }
             return 0;
+        }
         case WM_RECENT:
             OnRecent((std::vector<RecentGame>*)lp);
             return 0;
@@ -3706,6 +3848,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
     sc.hIcon = bigIcon;
     sc.hIconSm = smallIcon;
     RegisterClassExW(&sc);
+    sc.lpfnWndProc = ChangesProc;
+    sc.lpszClassName = L"SecretBloxChanges";
+    RegisterClassExW(&sc);
 
     WNDCLASSW wc = {};
     wc.lpfnWndProc = WndProc;
@@ -3736,6 +3881,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
     if (g_firstRun) { ApplyProfile(); openSettings = true; }
     else ApplyFlagsNow();   // new Roblox versions get them too
     if (openSettings) ShowSettings();
+    // just updated (not a new install): what is new, once
+    if (g_firstRun) SaveInt(L"changes_seen", SB_BUILD);
+    else if ((int)GetPrivateProfileIntW(L"blur", L"changes_seen", 0, g_iniPath) < SB_BUILD) ShowChanges();
 
     bool shown = false, robloxWasRunning = RobloxRunning();
     int failures = 0;
@@ -3749,6 +3897,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
         while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
             if (m.message == WM_QUIT) g_quit = true;
             if (g_settings && IsDialogMessageW(g_settings, &m)) continue;
+            if (g_changes && IsDialogMessageW(g_changes, &m)) continue;
             TranslateMessage(&m);
             DispatchMessageW(&m);
         }

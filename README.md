@@ -4,7 +4,7 @@
 
 <h1 align="center">SecretBlox <sup>alpha</sup></h1>
 
-<p align="center"><b>Alpha (1.11.2):</b> it works, but it is still being tested. <b>The motion blur is a beta</b> and is off until you turn it on: with a low frame rate it can glitch the picture, so <b>at least 120 FPS</b> is recommended. On Windows and Mac it is drawn one picture late: below about 110 FPS the trail gets shorter by itself, and under 50 FPS it fades out.</p>
+<p align="center"><b>Alpha (1.11.3):</b> it works, but it is still being tested. <b>The motion blur is a beta</b> and is off until you turn it on: with a low frame rate it can glitch the picture, so <b>at least 120 FPS</b> is recommended. On Windows and Mac it is drawn one picture late: below about 110 FPS the trail gets shorter by itself, and under 50 FPS it fades out.</p>
 
 <p align="center">
   Launcher, server picker, motion blur (beta) and automatic optimization for Roblox: Windows, Mac, Linux and Android.<br>
@@ -15,7 +15,8 @@
   <a href="https://github.com/SecretOfEternity/SecretBlox/releases/latest/download/SecretBlox-Setup.exe"><b>⬇ Windows</b></a> ·
   <a href="https://github.com/SecretOfEternity/SecretBlox/releases/latest/download/SecretBlox-Mac.zip"><b>⬇ Mac</b></a> ·
   <a href="https://github.com/SecretOfEternity/SecretBlox/releases/latest/download/SecretBlox-Linux.zip"><b>⬇ Linux</b></a> ·
-  <a href="https://github.com/SecretOfEternity/SecretBlox/releases/latest/download/SecretBlox-Android.apk"><b>⬇ Android</b></a>
+  <a href="https://github.com/SecretOfEternity/SecretBlox/releases/latest/download/SecretBlox-Android.apk"><b>⬇ Android</b></a><br>
+  <a href="CHANGELOG.md">What's new: every version, from 1.0</a>
 </p>
 
 ---

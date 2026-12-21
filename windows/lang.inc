@@ -20,6 +20,7 @@ static const WCHAR* const kTrText[][8] = {
     {L"Close", L"Închide", L"Cerrar", nullptr, L"Fechar", nullptr, L"Fermer", nullptr},
     {L"Detail distance", L"Distanţă detalii", L"Distancia detalle", nullptr, L"Distância detalhe", nullptr, L"Distance détails", nullptr},
     {L"Downloading SecretBlox %s...", L"Descarc SecretBlox %s...", L"Descargando SecretBlox %s...", nullptr, L"A transferir o SecretBlox %s...", L"Baixando o SecretBlox %s...", L"Téléchargement de SecretBlox %s...", nullptr},
+    {L"Every version, newest first. You have %s.", L"Toate versiunile, de la cea mai nouă. Tu ai %s.", L"Todas las versiones, de la más nueva a la más antigua. Tienes la %s.", nullptr, L"Todas as versões, da mais recente para a mais antiga. Tens a %s.", L"Todas as versões, da mais recente para a mais antiga. Você tem a %s.", L"Toutes les versions, de la plus récente à la plus ancienne. Tu as la %s.", nullptr},
     {L"FPS limit", L"Limită FPS", L"Límite de FPS", nullptr, L"Limite de FPS", nullptr, L"Limite de FPS", nullptr},
     {L"Far (+detail)", L"Departe (+detalii)", L"Lejos (+detalle)", nullptr, L"Longe (+detalhe)", nullptr, L"Loin (+détails)", nullptr},
     {L"Fewest players", L"Cei mai puţini jucători", L"Menos jugadores", nullptr, L"Menos jogadores", nullptr, L"Moins de joueurs", nullptr},
@@ -98,6 +99,7 @@ static const WCHAR* const kTrText[][8] = {
     {L"Try again", L"Reîncearcă", L"Reintentar", nullptr, L"Tentar de novo", nullptr, L"Réessayer", nullptr},
     {L"Update", L"Actualizează", L"Actualizar", nullptr, L"Atualizar", nullptr, L"Mettre à jour", nullptr},
     {L"Updates", L"Actualizări", L"Actualizaciones", nullptr, L"Atualizações", nullptr, L"Mises à jour", nullptr},
+    {L"What's new", L"Noutăţi", L"Novedades", nullptr, L"Novidades", nullptr, L"Nouveautés", nullptr},
     {L"Your PC: %s, %.0f GB video memory, %.0f GB RAM.\nRecommended profile: %s.", L"PC-ul tău: %s, %.0f GB memorie video, %.0f GB RAM.\nProfil recomandat: %s.", L"Tu PC: %s, %.0f GB de memoria de vídeo, %.0f GB de RAM.\nPerfil recomendado: %s.", L"Tu PC: %s, %.0f GB de memoria de video, %.0f GB de RAM.\nPerfil recomendado: %s.", L"O teu PC: %s, %.0f GB de memória de vídeo, %.0f GB de RAM.\nPerfil recomendado: %s.", L"Seu PC: %s, %.0f GB de memória de vídeo, %.0f GB de RAM.\nPerfil recomendado: %s.", L"Ton PC : %s, %.0f Go de mémoire vidéo, %.0f Go de RAM.\nProfil conseillé : %s.", nullptr},
     {L"an hour ago", L"acum o oră", L"hace una hora", nullptr, L"há uma hora", nullptr, L"il y a une heure", nullptr},
     {L"d3dcompiler_47.dll missing (update Windows)", L"lipseşte d3dcompiler_47.dll (actualizează Windows)", L"falta d3dcompiler_47.dll (actualiza Windows)", nullptr, L"falta o d3dcompiler_47.dll (atualiza o Windows)", L"falta o d3dcompiler_47.dll (atualize o Windows)", L"d3dcompiler_47.dll manquant (mets Windows à jour)", nullptr},
@@ -110,5 +112,6 @@ static const WCHAR* const kTrText[][8] = {
     {L"rotated (portrait) monitor: not supported", L"monitor rotit (vertical): nu este suportat", L"monitor girado (vertical): no compatible", nullptr, L"monitor rodado (vertical): não suportado", L"monitor girado (vertical): não suportado", L"écran pivoté (portrait) : non pris en charge", nullptr},
     {L"screen capture does not start (error 0x%08lX)", L"captura ecranului nu porneşte (eroare 0x%08lX)", L"la captura de pantalla no arranca (error 0x%08lX)", nullptr, L"a captura do ecrã não arranca (erro 0x%08lX)", L"a captura de tela não inicia (erro 0x%08lX)", L"la capture d'écran ne démarre pas (erreur 0x%08lX)", nullptr},
     {L"shaders do not compile (see the log)", L"shaderele nu se compilează (vezi jurnalul)", L"los shaders no compilan (mira el registro)", nullptr, L"os shaders não compilam (vê o registo)", L"os shaders não compilam (veja o log)", L"les shaders ne compilent pas (voir le journal)", nullptr},
+    {L"update log", L"istoricul actualizărilor", L"historial de actualizaciones", nullptr, L"histórico de atualizações", nullptr, L"historique des mises à jour", nullptr},
     {L"yesterday", L"ieri", L"ayer", nullptr, L"ontem", nullptr, L"hier", nullptr},
 };

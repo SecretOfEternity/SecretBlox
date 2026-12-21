@@ -9,7 +9,7 @@
 // apply it through its own command line. Names, icons and servers come from Roblox's public web API, without logging in.
 //
 // Build: c++ -std=c++17 -O2 -fPIC gui.cpp $(pkg-config --cflags --libs Qt6Widgets Qt6Network) -o secretblox-gui
-// Test:  QT_QPA_PLATFORM=offscreen ./secretblox-gui --screenshot window.png
+// Test:  QT_QPA_PLATFORM=offscreen ./secretblox-gui --screenshot window.png [--screenshot-changes log.png]
 
 #include <QtWidgets>
 #include <QtNetwork>
@@ -19,8 +19,8 @@
 #include <unordered_map>
 #include <vector>
 
-#define VERSION "1.11.2 alpha"
-#define SB_BUILD 24
+#define VERSION "1.11.3 alpha"
+#define SB_BUILD 25
 
 // ---------------------------------------------------------------- language (the same table as the program)
 static int g_lang = 2;   // 1 it, 2 en, 3 ro, 4 es, 5 es-MX, 6 pt, 7 pt-BR, 8 fr, 9 fr-CA
@@ -277,6 +277,74 @@ static bool JoinRoblox(qint64 place, const QString& job) {
     return QDesktopServices::openUrl(QUrl(url));
 }
 
+// ---------------------------------------------------------------- the update log ("What's new")
+// Every version, newest first, in the language in use (changelog.inc, written by i18n/make.py from i18n/changelog.txt).
+// Opens from the window's button, and by itself once after an update.
+#include "changelog.inc"
+static QString ChangesSeenPath() { return DataDir() + "/changes-seen"; }
+static void MarkChangesSeen() {
+    QDir().mkpath(DataDir());
+    QSaveFile f(ChangesSeenPath());
+    if (f.open(QIODevice::WriteOnly)) {
+        f.write(QByteArray::number(SB_BUILD) + "\n");
+        f.commit();
+    }
+}
+static QString ChangesHtml() {
+    QStringList lines = Q(kChangelog[std::clamp(g_lang, 1, 9) - 1]).split('\n');
+    QString h;
+    bool inList = false, first = true;
+    for (QString l : lines) {
+        if (l.isEmpty()) continue;
+        bool point = l.startsWith(QString::fromUtf8("\u2022 "));
+        if (point) {
+            if (!inList) h += "<ul style=\"margin-top:0px; margin-bottom:0px; -qt-list-indent:1\">";
+            inList = true;
+            h += "<li style=\"margin-bottom:5px\">" + l.mid(2).toHtmlEscaped() + "</li>";
+        } else {
+            if (inList) h += "</ul>";
+            inList = false;
+            h += QString("<p style=\"margin-top:%1px; margin-bottom:4px\"><span style=\"color:#6800d6; font-weight:bold; "
+                         "font-size:large\">%2</span></p>").arg(first ? 0 : 14).arg(l.toHtmlEscaped());
+            first = false;
+        }
+    }
+    if (inList) h += "</ul>";
+    return h;
+}
+static QDialog* ShowChanges(QWidget* parent) {
+    MarkChangesSeen();
+    auto* d = new QDialog(parent);
+    d->setAttribute(Qt::WA_DeleteOnClose);
+    d->setWindowTitle("SecretBlox: " + QT("cronologia degli aggiornamenti", "update log"));
+    auto* v = new QVBoxLayout(d);
+    v->setContentsMargins(16, 14, 16, 14);
+    v->setSpacing(10);
+    auto* head = new QLabel(QString::asprintf(TR("Tutte le versioni, dalla più nuova. Tu hai la %s.",
+                                                 "Every version, newest first. You have %s."), VERSION));
+    QFont b = head->font();
+    b.setBold(true);
+    head->setFont(b);
+    head->setWordWrap(true);
+    v->addWidget(head);
+    auto* text = new QTextBrowser();
+    text->setOpenLinks(false);
+    text->setFrameShape(QFrame::NoFrame);
+    text->setHtml(ChangesHtml());
+    v->addWidget(text, 1);
+    auto* row = new QHBoxLayout();
+    row->addStretch(1);
+    auto* close = new QPushButton(QT("Chiudi", "Close"));
+    close->setDefault(true);
+    QObject::connect(close, &QPushButton::clicked, d, &QDialog::close);
+    row->addWidget(close);
+    v->addLayout(row);
+    d->resize(700, 640);
+    d->show();
+    close->setFocus();
+    return d;
+}
+
 // ---------------------------------------------------------------- widgets
 class Banner : public QWidget {
   public:
@@ -406,6 +474,7 @@ class Window : public QWidget {
         if (icon.isNull()) icon = QIcon(Home() + "/.local/share/icons/hicolor/256x256/apps/secretblox.png");
         setWindowIcon(icon);
         cfg.load();
+        const bool usedBefore = QFile::exists(RecentPath());   // this window was opened before (it writes recent.txt)
         g_lang = LangFromCode(cfg.get("language", "auto").toStdString());
         if (!g_lang) g_lang = LangFromCode(QLocale::system().name().toStdString());
         if (!g_lang) g_lang = 2;
@@ -422,6 +491,11 @@ class Window : public QWidget {
         connect(&updTimer, &QTimer::timeout, this, [this] { checkUpdate(); });
         updTimer.start(30 * 60 * 1000);   // a new version shows up while the window is open
         QTimer::singleShot(500, this, [this] { checkUpdate(); });
+        // just updated (the window was used before this version): what is new, once
+        QFile seen(ChangesSeenPath());
+        int seenBuild = seen.open(QIODevice::ReadOnly) ? seen.readAll().trimmed().toInt() : -1;
+        if (seenBuild < 0 && !usedBefore) MarkChangesSeen();   // a new install
+        else if (seenBuild < SB_BUILD) QTimer::singleShot(700, this, [this] { ShowChanges(this); });
     }
 
     // ---- layout
@@ -452,9 +526,12 @@ class Window : public QWidget {
         updateBtn->setFont(b);
         updateBtn->hide();
         connect(updateBtn, &QPushButton::clicked, this, [this] { startUpdate(); });
+        auto* changes = new QPushButton(QT("Novità", "What's new"));
+        connect(changes, &QPushButton::clicked, this, [this] { ShowChanges(this); });
         auto* close = new QPushButton(QT("Chiudi", "Close"));
         connect(close, &QPushButton::clicked, this, [this] { this->close(); });
         bottom->addWidget(updateBtn);
+        bottom->addWidget(changes);
         bottom->addStretch(1);
         bottom->addWidget(close);
         left->addLayout(bottom);
@@ -1122,15 +1199,18 @@ int main(int argc, char** argv) {
     QFont f = QApplication::font();
     f.setFamilies({"Comic Sans MS", "Comic Neue", "Comic Relief", "Chalkboard SE", f.family()});
     QApplication::setFont(f);
-    QString shot;
-    for (int i = 1; i < argc; i++)
+    QString shot, shotChanges;
+    for (int i = 1; i < argc; i++) {
         if (QString(argv[i]) == "--screenshot" && i + 1 < argc) shot = argv[++i];
+        else if (QString(argv[i]) == "--screenshot-changes" && i + 1 < argc) shotChanges = argv[++i];
+    }
     auto* w = new Window();
     w->resize(std::max(1000, w->sizeHint().width()), w->sizeHint().height());
     w->show();
-    if (!shot.isEmpty())
-        QTimer::singleShot(1500, w, [w, shot] {
-            w->grab().save(shot);
+    if (!shot.isEmpty() || !shotChanges.isEmpty())
+        QTimer::singleShot(1500, w, [w, shot, shotChanges] {
+            if (!shot.isEmpty()) w->grab().save(shot);
+            if (!shotChanges.isEmpty()) ShowChanges(w)->grab().save(shotChanges);
             QApplication::quit();
         });
     return app.exec();

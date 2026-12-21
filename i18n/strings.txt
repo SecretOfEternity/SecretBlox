@@ -1501,3 +1501,29 @@ es: Hecho. Vale desde el próximo inicio de Roblox (ciérralo desde las apps rec
 pt: Feito. Vale a partir do próximo arranque do Roblox (fecha-o nas apps recentes).
 br: Pronto. Vale a partir da próxima vez que o Roblox abrir (feche-o nos apps recentes).
 fr: C'est fait. Appliqué au prochain lancement de Roblox (ferme-le depuis les apps récentes).
+
+en: What's new
+ro: Noutăți
+es: Novedades
+pt: Novidades
+fr: Nouveautés
+
+en: update log
+ro: istoricul actualizărilor
+es: historial de actualizaciones
+pt: histórico de atualizações
+fr: historique des mises à jour
+
+en: Every version, newest first. You have %s.
+ro: Toate versiunile, de la cea mai nouă. Tu ai %s.
+es: Todas las versiones, de la más nueva a la más antigua. Tienes la %s.
+pt: Todas as versões, da mais recente para a mais antiga. Tens a %s.
+br: Todas as versões, da mais recente para a mais antiga. Você tem a %s.
+fr: Toutes les versions, de la plus récente à la plus ancienne. Tu as la %s.
+
+en: Every version, newest first. You have %@.
+ro: Toate versiunile, de la cea mai nouă. Tu ai %@.
+es: Todas las versiones, de la más nueva a la más antigua. Tienes la %@.
+pt: Todas as versões, da mais recente para a mais antiga. Tens a %@.
+br: Todas as versões, da mais recente para a mais antiga. Você tem a %@.
+fr: Toutes les versions, de la plus récente à la plus ancienne. Tu as la %@.

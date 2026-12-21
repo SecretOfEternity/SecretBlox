@@ -19,10 +19,12 @@ final class Lang {
         put("Automatic (%s)", "Automat (%s)", "Automático (%s)", null, "Automático (%s)", null, "Automatique (%s)", null);
         put("Balanced", "Echilibrat", "Equilibrado", null, "Equilibrado", null, "Équilibré", null);
         put("Cancel", "Anulează", "Cancelar", null, "Cancelar", null, "Annuler", null);
+        put("Close", "Închide", "Cerrar", null, "Fechar", null, "Fermer", null);
         put("Could not write Roblox's FastFlags.", "Nu am putut scrie FastFlag-urile Roblox.", "No he podido escribir las FastFlags de Roblox.", "No pude escribir las FastFlags de Roblox.", "Não consegui escrever as FastFlags do Roblox.", null, "Impossible d'écrire les FastFlags de Roblox.", null);
         put("Detail distance", "Distanță detalii", "Distancia detalle", null, "Distância detalhe", null, "Distance détails", null);
         put("Done. It takes effect the next time Roblox starts (close it from the recent apps).", "Gata. Se aplică la următoarea pornire a Roblox (închide-l din aplicațiile recente).", "Hecho. Vale desde el próximo inicio de Roblox (ciérralo desde las apps recientes).", null, "Feito. Vale a partir do próximo arranque do Roblox (fecha-o nas apps recentes).", "Pronto. Vale a partir da próxima vez que o Roblox abrir (feche-o nos apps recentes).", "C'est fait. Appliqué au prochain lancement de Roblox (ferme-le depuis les apps récentes).", null);
         put("Download the new version", "Descarcă versiunea nouă", "Descargar la versión nueva", null, "Transferir a versão nova", "Baixar a versão nova", "Télécharger la nouvelle version", null);
+        put("Every version, newest first. You have %s.", "Toate versiunile, de la cea mai nouă. Tu ai %s.", "Todas las versiones, de la más nueva a la más antigua. Tienes la %s.", null, "Todas as versões, da mais recente para a mais antiga. Tens a %s.", "Todas as versões, da mais recente para a mais antiga. Você tem a %s.", "Toutes les versions, de la plus récente à la plus ancienne. Tu as la %s.", null);
         put("Far (+detail)", "Departe (+detalii)", "Lejos (+detalle)", null, "Longe (+detalhe)", null, "Loin (+détails)", null);
         put("Fewest players", "Cei mai puțini jucători", "Menos jugadores", null, "Menos jogadores", null, "Moins de joueurs", null);
         put("Game %lld", "Joc %lld", "Juego %lld", null, "Jogo %lld", null, "Jeu %lld", null);
@@ -77,9 +79,11 @@ final class Lang {
         put("Tell me when a new version comes out", "Anunță-mă când apare o versiune nouă", "Avísame cuando salga una versión nueva", null, "Avisa-me quando sair uma versão nova", "Me avise quando sair uma versão nova", "Préviens-moi quand une nouvelle version sort", null);
         put("Textures", "Texturi", "Texturas", null, "Texturas", null, "Textures", null);
         put("There is no motion blur on Android: it would have to record the screen and draw over the game late. The optimization works only with root.", "Pe Android nu există motion blur: ar trebui să înregistreze ecranul și să deseneze peste joc cu întârziere. Optimizarea merge doar cu root.", "En Android no hay motion blur: tendría que grabar la pantalla y dibujar sobre el juego con retraso. La optimización solo funciona con root.", null, "No Android não há motion blur: teria de gravar o ecrã e desenhar por cima do jogo com atraso. A otimização só funciona com root.", "No Android não tem motion blur: teria que gravar a tela e desenhar por cima do jogo com atraso. A otimização só funciona com root.", "Pas de motion blur sur Android : il faudrait enregistrer l'écran et dessiner par-dessus le jeu en retard. L'optimisation ne marche qu'avec le root.", null);
+        put("What's new", "Noutăți", "Novedades", null, "Novidades", null, "Nouveautés", null);
         put("an hour ago", "acum o oră", "hace una hora", null, "há uma hora", null, "il y a une heure", null);
         put("just now", "chiar acum", "ahora mismo", null, "agora mesmo", null, "à l'instant", null);
         put("players", "jucători", "jugadores", null, "jogadores", null, "joueurs", null);
+        put("update log", "istoricul actualizărilor", "historial de actualizaciones", null, "histórico de atualizações", null, "historique des mises à jour", null);
         put("yesterday", "ieri", "ayer", null, "ontem", null, "hier", null);
     }
 }

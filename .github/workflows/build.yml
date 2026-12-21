@@ -121,7 +121,8 @@ jobs:
           ls -la dist
           title="SecretBlox $(sed -n 's/^version=//p' VERSION)"
           gh release delete latest --cleanup-tag --yes -R "$GITHUB_REPOSITORY" || true
+          python3 i18n/changelog.py --notes > dist/notes.md   # what is new, and every version (i18n/changelog.txt)
           gh release create latest -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
             --title "$title" \
-            --notes "Download the file for your system: SecretBlox-Setup.exe (Windows), SecretBlox-Mac.zip (Mac), SecretBlox-Linux.zip (Linux, Sober). Instructions are on the main page. / Scarica il file per il tuo sistema; le istruzioni sono nella pagina principale." \
+            --notes-file dist/notes.md \
             dist/SecretBlox-Setup.exe dist/SecretBlox-Mac.zip dist/SecretBlox-Linux.zip dist/SecretBlox-Android.apk dist/version.txt

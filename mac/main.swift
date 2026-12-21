@@ -13,8 +13,8 @@ import ScreenCaptureKit
 import ServiceManagement
 
 let robloxBundleIDs: Set<String> = ["com.roblox.RobloxPlayer"]
-let sbBuild = 24              // decides which version is newer (compared with version.txt on GitHub)
-let sbVersion = "1.11.2 alpha"
+let sbBuild = 25              // decides which version is newer (compared with version.txt on GitHub)
+let sbVersion = "1.11.3 alpha"
 let updInfoURL = URL(string: "https://github.com/SecretOfEternity/SecretBlox/releases/latest/download/version.txt")!
 let updZipURL = URL(string: "https://github.com/SecretOfEternity/SecretBlox/releases/latest/download/SecretBlox-Mac.zip")!
 let maxCaptureSide: CGFloat = 2560
@@ -794,6 +794,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, SCStre
 
     func applicationDidFinishLaunching(_ note: Notification) {
         log("SecretBlox \(sbVersion) started (macOS \(ProcessInfo.processInfo.operatingSystemVersionString))")
+        let usedBefore = UserDefaults.standard.bool(forKey: "loginConfigured")   // set on the very first start
         renderer = Renderer()
         if renderer == nil { statusText = T("Errore: Metal non disponibile", "Error: Metal not available") }
 
@@ -838,6 +839,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, SCStre
             UserDefaults.standard.set(true, forKey: "windowShown")
             openWindow()
         }
+        // just updated (not a new install): what is new, once
+        if !usedBefore { Settings.d.set(sbBuild, forKey: "changesSeen") }
+        else if Settings.d.integer(forKey: "changesSeen") < sbBuild { openChanges() }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -854,6 +858,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, SCStre
         settingsWindow?.show()
     }
 
+    var changesWindow: ChangesWindow?
+
+    @objc func openChanges() {
+        if changesWindow == nil { changesWindow = ChangesWindow() }
+        changesWindow?.show()
+    }
+
     func languageChanged() {
         buildMenu()
         tick()
@@ -865,6 +876,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, SCStre
             settingsWindow?.show()
         } else {
             settingsWindow = nil
+        }
+        if let c = changesWindow, c.window.isVisible {
+            let origin = c.window.frame.origin
+            c.window.close()
+            changesWindow = ChangesWindow()
+            changesWindow?.window.setFrameOrigin(origin)
+            changesWindow?.show()
+        } else {
+            changesWindow = nil
         }
     }
 
@@ -972,6 +992,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, SCStre
         st.isEnabled = false
         menu.addItem(st)
         menu.addItem(item(T("Apri SecretBlox", "Open SecretBlox"), #selector(openWindow), key: "o", bold: true))
+        menu.addItem(item(T("Novità", "What's new"), #selector(openChanges)))
         if let v = updVersion {
             menu.addItem(item(String(format: T("Aggiorna a %@…", "Update to %@…"), v), #selector(downloadUpdate), bold: true))
         }

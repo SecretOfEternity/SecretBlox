@@ -31,7 +31,14 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.TextPaint;
 import android.text.TextUtils;
+import android.text.style.BulletSpan;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.MetricAffectingSpan;
+import android.text.style.RelativeSizeSpan;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -70,8 +77,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class MainActivity extends Activity {
-    static final int BUILD = 24;
-    static final String VERSION = "1.11.2 alpha";
+    static final int BUILD = 25;
+    static final String VERSION = "1.11.3 alpha";
     static final String RELEASE = "https://github.com/SecretOfEternity/SecretBlox/releases/latest/download/";
     static final int PURPLE = 0xFF7F00FF, LILAC = 0xFFF3ECFF, ORANGE = 0xFFB04800, PAGE = 0xFFF6F3FB;
 
@@ -160,6 +167,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         prefs = getSharedPreferences("secretblox", MODE_PRIVATE);
+        boolean usedBefore = !prefs.getAll().isEmpty();
         lang = langFromCode(prefs.getString("language", "auto"));
         if (lang == 0) lang = langFromCode(Locale.getDefault().toString());
         if (lang == 0) lang = 2;
@@ -177,6 +185,9 @@ public class MainActivity extends Activity {
         fetchMeta();
         requestServers();
         ui.post(updateEvery30Min);
+        // just updated (not a new install): what is new, once
+        if (!usedBefore) prefs.edit().putInt("changesSeen", BUILD).apply();
+        else if (saved == null && prefs.getInt("changesSeen", 0) < BUILD) showChanges();
     }
 
     @Override
@@ -426,7 +437,13 @@ public class MainActivity extends Activity {
         LinearLayout ur = row();
         updateBtn = button(T("Scarica la nuova versione", "Download the new version"), true);
         ur.addView(updateBtn);
+        gap(ur, 8);
+        Button changesBtn = button(T("Novità", "What's new"), false);
+        ur.addView(changesBtn);
         set.addView(ur);
+        changesBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { showChanges(); }
+        });
         updateBtn.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { open(RELEASE + "SecretBlox-Android.apk"); }
         });
@@ -782,6 +799,67 @@ public class MainActivity extends Activity {
         playBtn.setAlpha(any ? 1f : 0.45f);
         refreshBtn.setEnabled(any);
         lastPlayed.setText(any && games.get(sel).lastTime > 0 ? T("Ultima partita: ", "Last played: ") + ago(games.get(sel).lastTime) : "");
+    }
+
+    // ---- the update log ("What's new"): every version, newest first, in the language in use (Changelog.java, written
+    // by i18n/make.py from i18n/changelog.txt). Opens from its button, and by itself once after an update.
+    static final class FontSpan extends MetricAffectingSpan {
+        final Typeface tf;
+        FontSpan(Typeface tf) { this.tf = tf; }
+        @Override public void updateDrawState(TextPaint p) { p.setTypeface(tf); }
+        @Override public void updateMeasureState(TextPaint p) { p.setTypeface(tf); }
+    }
+
+    CharSequence changesText() {
+        String[] lines = Changelog.TEXT[Math.max(1, Math.min(9, lang)) - 1].split("\n");
+        SpannableStringBuilder b = new SpannableStringBuilder();
+        boolean first = true;
+        for (String l : lines) {
+            if (l.isEmpty()) continue;
+            boolean point = l.startsWith("\u2022 ");
+            if (b.length() > 0) b.append('\n');
+            if (!point && !first) {   // a little space before the next version
+                int gs = b.length();
+                b.append('\n');
+                b.setSpan(new RelativeSizeSpan(0.6f), gs, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            int start = b.length();
+            b.append(point ? l.substring(2) : l);
+            int end = b.length();
+            if (point) {
+                b.setSpan(new BulletSpan(dp(8), PURPLE), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            } else {
+                b.setSpan(new FontSpan(comicBold), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                b.setSpan(new ForegroundColorSpan(0xFF6800D6), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                b.setSpan(new RelativeSizeSpan(1.15f), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                first = false;
+            }
+        }
+        return b;
+    }
+
+    void showChanges() {
+        prefs.edit().putInt("changesSeen", BUILD).apply();
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(8), dp(20), 0);
+        TextView head = text(String.format(Locale.ROOT, T("Tutte le versioni, dalla più nuova. Tu hai la %s.",
+                                                          "Every version, newest first. You have %s."), VERSION), 14, true);
+        box.addView(head);
+        TextView body = text("", 14, false);
+        body.setText(changesText());
+        body.setLineSpacing(dp(3), 1f);
+        body.setPadding(0, dp(10), 0, dp(10));
+        box.addView(body);
+        ScrollView sv = new ScrollView(this);
+        sv.addView(box);
+        TextView title = text("SecretBlox: " + T("cronologia degli aggiornamenti", "update log"), 18, true);
+        title.setPadding(dp(20), dp(18), dp(20), dp(4));
+        new AlertDialog.Builder(this)
+            .setCustomTitle(title)
+            .setView(sv)
+            .setPositiveButton(T("Chiudi", "Close"), null)
+            .show();
     }
 
     void askRemove(final int i) {

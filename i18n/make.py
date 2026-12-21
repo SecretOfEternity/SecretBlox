@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Writes the translation tables from i18n/strings.txt and checks them.
 
-    python3 i18n/make.py          write windows/lang.inc, linux/sorgente/lang.inc, mac/lang.swift, windows/lang.nsh
+    python3 i18n/make.py          write windows/lang.inc, linux/sorgente/lang.inc, mac/lang.swift, windows/lang.nsh, the
+                                  Android Lang.java, and the update log (i18n/changelog.txt -> CHANGELOG.md, ...)
     python3 i18n/make.py --check  only check (CI): every text in the code is translated, %d / %s match, files current
 
 strings.txt: one block per text, separated by an empty line. "en:" is the English text exactly as in the code (escapes
@@ -11,6 +12,7 @@ are the installer's texts (NSIS escapes), named like its LangStrings."""
 import os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import extract
+import changelog
 
 ROOT = extract.ROOT
 COLS = ['ro', 'es', 'mx', 'pt', 'br', 'fr', 'ca']          # table columns after English
@@ -69,8 +71,6 @@ def check(texts, nsis):
 
 def only(texts, keys):
     return {k: v for k, v in texts.items() if k in keys}
-
-WIN_RO = str.maketrans('șțȘȚ', 'şţŞŢ')   # Comic Sans on Windows has the older cedilla letters only
 
 WIN_RO = str.maketrans('șțȘȚ', 'şţŞŢ')   # Comic Sans on Windows has the older cedilla letters only
 
@@ -136,6 +136,9 @@ def main():
         'windows/lang.nsh': nsis_table(nsis),
         'android/src/io/github/secretofeternity/secretblox/Lang.java': java_table(only(texts, keys['android'])),
     }
+    versions = changelog.parse()   # the update log (i18n/changelog.txt)
+    errors += changelog.problems(versions)
+    files.update(changelog.files(versions))
     if '--check' in sys.argv:
         for f, content in files.items():
             p = os.path.join(ROOT, f)
@@ -145,7 +148,8 @@ def main():
         for f, content in files.items():
             open(os.path.join(ROOT, f), 'w', encoding='utf-8').write(content)
     for e in errors: print('TRANSLATION:', e)
-    print('%d texts, %d installer texts, %d problems' % (len(texts), len(nsis), len(errors)))
+    print('%d texts, %d installer texts, %d versions in the update log, %d problems'
+          % (len(texts), len(nsis), len(versions), len(errors)))
     sys.exit(1 if errors else 0)
 
 if __name__ == '__main__':
