@@ -58,14 +58,14 @@
 #include "proto/xdg-shell-client.h"
 #include "pwcap.h"
 
-#define VERSION "1.10 alpha"
-#define SB_BUILD 21   // decides which version is newer (the update check compares it with version.txt on GitHub)
+#define VERSION "1.11 alpha"
+#define SB_BUILD 22   // decides which version is newer (the update check compares it with version.txt on GitHub)
 #define BUS_NAME "io.github.secretblox"
 
 // ---------------------------------------------------------------- settings, log
 
 static std::string g_cfgDir, g_cfgPath, g_statePath, g_logPath;
-static bool g_enabled = true;
+static bool g_enabled = false;   // the blur is a beta: off until turned on
 static int g_amountPct = 200, g_maxBlurPx = 120, g_profile = 0;
 static std::string g_games = "sober";     // window classes that get the blur (substring, ; separated)
 static std::string g_mode = "vulkan";     // vulkan (layer inside Sober) or overlay (window capture + layer-shell)
@@ -1801,7 +1801,7 @@ static void EnsureLayer() {
         "    \"type\": \"GLOBAL\",\n"
         "    \"library_path\": \"" + so + "\",\n"
         "    \"api_version\": \"1.3.0\",\n"
-        "    \"implementation_version\": \"11\",\n"
+        "    \"implementation_version\": \"12\",\n"
         "    \"description\": \"SecretBlox motion blur for Roblox (Sober)\",\n"
         "    \"functions\": {\"vkNegotiateLoaderLayerInterfaceVersion\": \"vkNegotiateLoaderLayerInterfaceVersion\"},\n"
         "    \"disable_environment\": {\"SECRETBLOX_DISABLE\": \"1\"}\n"

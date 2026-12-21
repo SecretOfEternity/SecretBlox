@@ -46,7 +46,7 @@ def check(texts, nsis):
     errors = []
     used = {}
     for src, pairs in extract.all_pairs().items():
-        if src == 'installer': continue
+        if src == 'installer': continue   # its own blocks (nsis:)
         for en, it in pairs:
             used.setdefault(en, set()).add(src)
     for en, srcs in used.items():
@@ -100,6 +100,20 @@ def swift_table(texts):
     out += ['    return d', '}()']
     return '\n'.join(out) + '\n'
 
+def java_table(texts):
+    out = ['// Written by i18n/make.py from i18n/strings.txt: do not edit, edit strings.txt and run make.py.',
+           '// Each English text (the key): ro, es, es-MX, pt, pt-BR, fr, fr-CA (null in a variant: same as es / pt / fr).',
+           'package io.github.secretofeternity.secretblox;', '', 'final class Lang {',
+           '    static final java.util.HashMap<String, String[]> T = new java.util.HashMap<String, String[]>();',
+           '    private static void put(String en, String... v) { T.put(en, v); }',
+           '    static {']
+    for en in sorted(texts):
+        b = texts[en]
+        cells = ['"' + en + '"'] + ['"' + b[c] + '"' if b.get(c) is not None else 'null' for c in COLS]
+        out.append('        put(' + ', '.join(cells) + ');')
+    out += ['    }', '}']
+    return '\n'.join(out) + '\n'
+
 NSIS_LANGS = [('ROMANIAN', 'ro'), ('SPANISH', 'es'), ('SPANISHINTERNATIONAL', 'mx'), ('PORTUGUESE', 'pt'),
               ('PORTUGUESEBR', 'br'), ('FRENCH', 'fr')]
 def nsis_table(nsis):
@@ -120,6 +134,7 @@ def main():
         'linux/sorgente/lang.inc': c_table(only(texts, keys['linux']), False),
         'mac/lang.swift': swift_table(only(texts, keys['mac'])),
         'windows/lang.nsh': nsis_table(nsis),
+        'android/src/io/github/secretofeternity/secretblox/Lang.java': java_table(only(texts, keys['android'])),
     }
     if '--check' in sys.argv:
         for f, content in files.items():

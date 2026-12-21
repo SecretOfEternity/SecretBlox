@@ -58,7 +58,7 @@ static WCHAR g_iniPath[MAX_PATH];
 static int g_amountPct = 200;        // blur length, in % of the motion of one frame
 static int g_maxBlurPx = 120;        // longest streak
 static WCHAR g_targets[1024] = L"RobloxPlayerBeta.exe";   // ; separated
-static bool g_enabled = true;
+static bool g_enabled = false;   // the blur is a beta: off until turned on
 static bool g_autostart = true;      // start with Windows (HKCU Run)
 static bool g_debugCapture = false;  // testing: screenshots see the blur window (it then also sees itself)
 static bool g_debugDump = false;     // testing: save a few pictures of the blur while the camera moves
@@ -188,7 +188,7 @@ static void LoadSettings() {
     // settings of the first version, which worked differently
     g_amountPct = Clamp(IniInt(L"blur_amount", 200), 25, 800);
     g_maxBlurPx = Clamp(IniInt(L"max_blur_px", 120), 8, 400);
-    g_enabled = IniInt(L"enabled", 1) != 0;
+    g_enabled = IniInt(L"enabled", 0) != 0;   // the blur is a beta: off until turned on
     g_autostart = IniInt(L"autostart", 1) != 0;
     g_profile = Clamp(IniInt(L"profile", 0), 0, 4);
     g_gbsPending = IniInt(L"gbs_pending", 0) != 0;
@@ -914,6 +914,8 @@ struct Params { float srcW, srcH, dstW, dstH, amount, maxLen, lambda, seed, leve
 //   rate that gap gets big and a moving scene shows a second, shifted copy (a "mirror" look), so below about 50 FPS the
 //   blur fades and below 30 it is off; a PC that struggles also gets a lighter blur (fewer samples).
 static float g_amountScale = 1.0f, g_fade = 1.0f;
+static float g_lowFps = 1.0f;   // 1 at 110 FPS or more ... 0.45 at 40 FPS: shorter trails when the game is slow
+static int g_gameFps;           // the game's frame rate, for the status line
 static int g_maxSamples = 24;
 static int g_fadeReason;   // why the blur is reduced: 0 not, 1 the game's frame rate is low, 2 the GPU is too busy
 
@@ -959,8 +961,8 @@ struct Gpu {
 static Gpu g;
 // The version: the build number decides which is newer (the update check compares it with the one published on
 // GitHub next to the downloads); the name is what people see. Both must match the VERSION file (CI checks it).
-#define SB_BUILD 21
-#define SB_VERSION L"1.10 alpha"
+#define SB_BUILD 22
+#define SB_VERSION L"1.11 alpha"
 
 static HWND g_overlay;
 static LARGE_INTEGER g_freq;
@@ -1258,7 +1260,8 @@ static bool InitGpu(HMONITOR mon) {
 static void Pass(ID3D11RenderTargetView* rtv, int dw, int dh, int ps, ID3D11ShaderResourceView* a,
                  ID3D11ShaderResourceView* b, ID3D11ShaderResourceView* c, int sw, int sh,
                  ID3D11ShaderResourceView* d = nullptr, float level = 1) {
-    Params p = {(float)sw, (float)sh, (float)dw, (float)dh, g_amountPct / 100.0f * g_amountScale, (float)g_maxBlurPx, 0.004f,
+    Params p = {(float)sw, (float)sh, (float)dw, (float)dh, g_amountPct / 100.0f * g_amountScale,
+                (float)g_maxBlurPx * (0.5f + 0.5f * (g_lowFps - 0.45f) / 0.55f), 0.004f,
                 (float)(g.frameNo % 64) * 7.31f, level, g_fade, (float)g_maxSamples, 0};
     g.ctx->UpdateSubresource(g.cb, 0, nullptr, &p, 0, 0);
     ID3D11ShaderResourceView* none[4] = {};
@@ -1491,13 +1494,21 @@ static bool Step(UINT timeoutMs) {
         g.dtAvg += (dt - g.dtAvg) * 0.2;
     }
     g.lastPicture = shownAt;
-    g_amountScale = (float)Clamp((1.0 / 120) / g.dtAvg, 0.3, 2.0);
+    // The blur is drawn over the game a picture late. At 120 FPS and more that is too short to see; at 60 FPS a picture
+    // lasts long enough that a long trail shows the late picture next to the new one (a doubled, "glitchy" look), so
+    // below about 110 FPS the trails get shorter: at 60 FPS "Normal" is about what "Light" is at 120.
+    double fpsNow = 1.0 / g.dtAvg;
+    double q = Clamp((fpsNow - 40.0) / 70.0, 0.0, 1.0);
+    q = q * q * (3 - 2 * q);
+    g_lowFps = (float)(0.45 + 0.55 * q);
+    g_gameFps = (int)(fpsNow + 0.5);
+    g_amountScale = (float)Clamp((1.0 / 120) / g.dtAvg, 0.3, 2.0) * g_lowFps;
     // late: 0 = the blur is ready well before the game's next picture ... 1 = it comes a picture or more too late
     double late = Clamp((g.lagAvg + g.spanAvg - 0.5 * g.dtAvg) / (0.75 * g.dtAvg), 0.0, 1.0);
     double slow = Clamp((1.0 / g.dtAvg - 30.0) / 20.0, 0.0, 1.0);   // 0 at 30 FPS or less ... 1 at 50 FPS or more
     double keep = (1.0 - late * late * (3 - 2 * late)) * (slow * slow * (3 - 2 * slow));
     g_fade += ((float)keep - g_fade) * 0.15f;
-    g_fadeReason = g_fade > 0.9f ? 0 : slow < 1.0 ? 1 : 2;
+    g_fadeReason = g_fade > 0.9f ? (g_lowFps < 0.95f ? 3 : 0) : slow < 1.0 ? 1 : 2;
     // the GPU takes long for the blur: fewer samples along each trail (with some margin, so it does not flip back and forth)
     if (g.spanAvg > 0.3 * g.dtAvg) g_maxSamples = 12;
     else if (g.spanAvg < 0.15 * g.dtAvg) g_maxSamples = 24;
@@ -2046,6 +2057,8 @@ static const WCHAR kUpdSetupPath[] = L"/SecretOfEternity/SecretBlox/releases/lat
 static volatile LONG g_updBusy;
 static int g_updBuild;
 static WCHAR g_updVersion[64];
+static WCHAR g_updNotes[300];          // what is new in it (version.txt: notes_<language>=)
+static ULONGLONG g_updLastCheck;      // GetTickCount64 of the last check
 static char g_updSha[65];
 static WCHAR g_updFile[MAX_PATH];
 static int g_updState;   // 0 nothing new, 1 a newer version exists, 2 downloading it, 3 the download failed
@@ -2091,8 +2104,12 @@ static bool HttpGet(const WCHAR* host, const WCHAR* path, std::string& out, size
 }
 
 // version.txt: lines "build=19", "version=1.9 alpha", "setup_sha256=<64 hex digits>"
-static bool ParseVersionInfo(const std::string& t, int& build, std::wstring& ver, std::string& sha) {
+static std::wstring Utf8ToW(const std::string& s);
+static bool ParseVersionInfo(const std::string& t, int& build, std::wstring& ver, std::string& sha, std::wstring* notes = nullptr) {
     build = 0;
+    // the notes in this language: es-MX, pt-BR and fr-CA use es, pt and fr; English when the language has none
+    static const char* const codes[10] = {"en", "it", "en", "ro", "es", "es", "pt", "pt", "fr", "fr"};
+    std::string mine = std::string("notes_") + codes[g_lang < 0 || g_lang > 9 ? 2 : g_lang], en;
     size_t p = 0;
     while (p < t.size()) {
         size_t e = t.find('\n', p);
@@ -2109,7 +2126,10 @@ static bool ParseVersionInfo(const std::string& t, int& build, std::wstring& ver
             MultiByteToWideChar(CP_UTF8, 0, v.c_str(), -1, w, 63);
             ver = w;
         } else if (k == "setup_sha256") sha = v;
+        else if (notes && k == mine) *notes = Utf8ToW(v);
+        else if (k == "notes_en") en = v;
     }
+    if (notes && notes->empty() && !en.empty()) *notes = Utf8ToW(en);
     return build > 0 && !ver.empty();
 }
 
@@ -2117,12 +2137,14 @@ static DWORD WINAPI UpdateCheckThread(LPVOID) {
     std::string t, sha;
     std::wstring ver;
     int build = 0;
-    if (HttpGet(kUpdHost, kUpdInfoPath, t, 4096) && ParseVersionInfo(t, build, ver, sha)) {
+    std::wstring notes;
+    if (HttpGet(kUpdHost, kUpdInfoPath, t, 8192) && ParseVersionInfo(t, build, ver, sha, &notes)) {
         Log("update check: published build %d (%ls), this is %d", build, ver.c_str(), SB_BUILD);
         if ((build > SB_BUILD || (g_updForce && build == SB_BUILD)) && sha.size() == 64) {
             g_updBuild = build;
             wcsncpy_s(g_updVersion, ver.c_str(), _TRUNCATE);
             strncpy_s(g_updSha, sha.c_str(), _TRUNCATE);
+            wcsncpy_s(g_updNotes, notes.c_str(), _TRUNCATE);
             PostMessageW(g_overlay, WM_UPDATE, 1, 0);
         }
     } else {
@@ -2134,6 +2156,7 @@ static DWORD WINAPI UpdateCheckThread(LPVOID) {
 
 static void CheckForUpdate() {
     if (InterlockedCompareExchange(&g_updBusy, 1, 0)) return;
+    g_updLastCheck = GetTickCount64();
     HANDLE t = CreateThread(nullptr, 0, UpdateCheckThread, nullptr, 0, nullptr);
     if (t) CloseHandle(t);
     else InterlockedExchange(&g_updBusy, 0);
@@ -2651,6 +2674,7 @@ static bool JoinRoblox(long long place, const std::string& job) {   // job empty
 #define IDC_BLURSTATE 112
 #define IDC_OPENLOG 113
 #define IDC_AUTOOPT 114
+#define IDC_BETA 119
 #define IDC_UPDCHECK 115
 #define IDC_UPDATE 116
 #define IDC_VERSION 117
@@ -2695,6 +2719,10 @@ static void UpdateBlurState() {
             else if (g_fadeReason == 2)
                 swprintf_s(t, TR(L"Stato: attivo su %s, ridotto: la scheda video non sta al passo",
                                  L"Status: active on %s, reduced: the graphics card cannot keep up"), g_gameName[0] ? g_gameName : L"Roblox");
+            else if (g_fadeReason == 3)
+                swprintf_s(t, TR(L"Stato: attivo su %s, scia più corta: il gioco va a %d FPS (consigliati almeno 120)",
+                                 L"Status: active on %s, shorter trail: the game runs at %d FPS (at least 120 recommended)"),
+                           g_gameName[0] ? g_gameName : L"Roblox", g_gameFps);
             else swprintf_s(t, TR(L"Stato: attivo su %s", L"Status: active on %s"), g_gameName[0] ? g_gameName : L"Roblox");
             break;
         case BS_OFF: wcscpy_s(t, TR(L"Stato: spento (Ctrl+Alt+B per riaccenderlo)", L"Status: off (Ctrl+Alt+B turns it back on)")); break;
@@ -3002,11 +3030,12 @@ static void OnRecent(std::vector<RecentGame>* v) {
 // The line at the bottom of the settings window: the version, or a newer one and its "Update" button.
 static void UpdateVersionLine() {
     if (!g_settings) return;
-    WCHAR t[160];
+    WCHAR t[480];
     const WCHAR* btn = nullptr;
     switch (g_updState) {
         case 1:
             swprintf_s(t, TR(L"Nuova versione: SecretBlox %s!", L"New version: SecretBlox %s!"), g_updVersion);
+            if (g_updNotes[0]) { wcscat_s(t, L"\n"); wcsncat_s(t, _countof(t), g_updNotes, _TRUNCATE); }
             btn = TR(L"Aggiorna", L"Update");
             break;
         case 2: swprintf_s(t, TR(L"Scarico SecretBlox %s...", L"Downloading SecretBlox %s..."), g_updVersion); break;
@@ -3131,6 +3160,7 @@ static LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_CTLCOLORSTATIC:
         case WM_CTLCOLORBTN:
             SetBkColor((HDC)wp, GetSysColor(COLOR_WINDOW));
+            if (GetDlgCtrlID((HWND)lp) == IDC_BETA) SetTextColor((HDC)wp, RGB(176, 72, 0));   // the beta warning, in orange
             return (LRESULT)GetSysColorBrush(COLOR_WINDOW);
         case WM_DRAWITEM: {
             const DRAWITEMSTRUCT* di = (const DRAWITEMSTRUCT*)lp;
@@ -3359,43 +3389,47 @@ static void ShowSettings() {
     // ---- left column: motion blur, general, updates
     const int lx = 12, lw = 400, ix = lx + 16, iw = lw - 32;
     int y = top;
-    Ctl(L"BUTTON", L"Motion blur", BS_GROUPBOX, lx, y, lw, 158, 0, true);
-    HWND cb = Ctl(L"BUTTON", TR(L"Motion blur su Roblox   (Ctrl+Alt+B)", L"Motion blur in Roblox   (Ctrl+Alt+B)"),
+    Ctl(L"BUTTON", L"Motion blur  (beta)", BS_GROUPBOX, lx, y, lw, 196, 0, true);
+    HWND cb = Ctl(L"BUTTON", TR(L"Motion blur su Roblox (beta)   Ctrl+Alt+B", L"Motion blur in Roblox (beta)   Ctrl+Alt+B"),
                   BS_AUTOCHECKBOX | WS_TABSTOP, ix, y + 24, iw, 22, IDC_BLUR);
     SendMessageW(cb, BM_SETCHECK, g_enabled ? BST_CHECKED : BST_UNCHECKED, 0);
-    Ctl(L"STATIC", TR(L"Lunghezza scia", L"Trail length"), SS_LEFT, ix, y + 60, 104, 20, 0);
-    HWND tb = Ctl(TRACKBAR_CLASSW, L"", TBS_HORZ | TBS_AUTOTICKS | WS_TABSTOP, ix + 104, y + 54, 204, 30, IDC_AMOUNT);
+    Ctl(L"STATIC", TR(L"Beta: con pochi FPS può dare problemi visivi. Consigliati almeno 120 FPS.",
+                      L"Beta: with low FPS it can glitch the picture. At least 120 FPS recommended."),
+        SS_LEFT, ix, y + 48, iw, 36, IDC_BETA);
+    Ctl(L"STATIC", TR(L"Lunghezza scia", L"Trail length"), SS_LEFT, ix, y + 92, 104, 20, 0);
+    HWND tb = Ctl(TRACKBAR_CLASSW, L"", TBS_HORZ | TBS_AUTOTICKS | WS_TABSTOP, ix + 104, y + 86, 204, 30, IDC_AMOUNT);
     SendMessageW(tb, TBM_SETRANGE, TRUE, MAKELPARAM(25, 400));
     SendMessageW(tb, TBM_SETTICFREQ, 25, 0);
     SendMessageW(tb, TBM_SETLINESIZE, 0, 25);
     SendMessageW(tb, TBM_SETPAGESIZE, 0, 50);
     SendMessageW(tb, TBM_SETPOS, TRUE, g_amountPct);
-    Ctl(L"STATIC", L"", SS_LEFT, ix + 314, y + 60, 54, 20, IDC_AMOUNT_TXT, true);
+    Ctl(L"STATIC", L"", SS_LEFT, ix + 314, y + 92, 54, 20, IDC_AMOUNT_TXT, true);
     UpdateAmountText();
-    Ctl(L"STATIC", L"", SS_LEFT, ix, y + 90, iw, 36, IDC_BLURSTATE);
-    Ctl(L"BUTTON", TR(L"Apri il diario", L"Open the log"), WS_TABSTOP, ix + iw - 120, y + 126, 120, 24, IDC_OPENLOG);
+    Ctl(L"STATIC", L"", SS_LEFT, ix, y + 122, iw, 36, IDC_BLURSTATE);
+    Ctl(L"BUTTON", TR(L"Apri il diario", L"Open the log"), WS_TABSTOP, ix + iw - 120, y + 162, 120, 24, IDC_OPENLOG);
     UpdateBlurState();
     SetTimer(g_settings, 1, 1000, nullptr);
 
-    y = top + 170;
-    Ctl(L"BUTTON", TR(L"Generale", L"General"), BS_GROUPBOX, lx, y, lw, 84, 0, true);
+    y = top + 208;
+    Ctl(L"BUTTON", TR(L"Generale", L"General"), BS_GROUPBOX, lx, y, lw, 80, 0, true);
     HWND as = Ctl(L"BUTTON", TR(L"Avvia SecretBlox con Windows", L"Start SecretBlox with Windows"), BS_AUTOCHECKBOX | WS_TABSTOP,
-                  ix, y + 24, iw, 22, IDC_AUTOSTART);
+                  ix, y + 22, iw, 22, IDC_AUTOSTART);
     SendMessageW(as, BM_SETCHECK, g_autostart ? BST_CHECKED : BST_UNCHECKED, 0);
-    Ctl(L"STATIC", TR(L"Lingua", L"Language"), SS_LEFT, ix, y + 55, 64, 20, 0);
-    HWND lang = Ctl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, ix + 68, y + 51, 200, 260, IDC_LANG);
+    Ctl(L"STATIC", TR(L"Lingua", L"Language"), SS_LEFT, ix, y + 52, 64, 20, 0);
+    HWND lang = Ctl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, ix + 68, y + 48, 200, 260, IDC_LANG);
     SendMessageW(lang, CB_ADDSTRING, 0, (LPARAM)TR(L"Come Windows", L"Like Windows"));
     for (int i = 1; i < 10; i++) SendMessageW(lang, CB_ADDSTRING, 0, (LPARAM)kLanguageNames[i]);
     SendMessageW(lang, CB_SETCURSEL, g_language, 0);
 
-    y = top + 266;
-    Ctl(L"BUTTON", TR(L"Aggiornamenti", L"Updates"), BS_GROUPBOX, lx, y, lw, 136, 0, true);
+    y = top + 300;
+    Ctl(L"BUTTON", TR(L"Aggiornamenti", L"Updates"), BS_GROUPBOX, lx, y, lw, 108, 0, true);
     HWND uc = Ctl(L"BUTTON", TR(L"Avvisami quando esce una nuova versione", L"Tell me when a new version comes out"),
-                  BS_AUTOCHECKBOX | WS_TABSTOP, ix, y + 24, iw, 22, IDC_UPDCHECK);
+                  BS_AUTOCHECKBOX | WS_TABSTOP, ix, y + 22, iw, 22, IDC_UPDCHECK);
     SendMessageW(uc, BM_SETCHECK, g_updCheck ? BST_CHECKED : BST_UNCHECKED, 0);
-    Ctl(L"STATIC", L"", SS_LEFT, ix, y + 54, iw, 36, IDC_VERSION);
-    Ctl(L"BUTTON", TR(L"Aggiorna", L"Update"), WS_TABSTOP, ix, y + 96, 140, 28, IDC_UPDATE, true);
+    Ctl(L"STATIC", L"", SS_LEFT, ix, y + 48, iw, 54, IDC_VERSION);
+    Ctl(L"BUTTON", TR(L"Aggiorna", L"Update"), WS_TABSTOP, lx, H - 50, 150, 28, IDC_UPDATE, true);
     Ctl(L"BUTTON", TR(L"Chiudi", L"Close"), WS_TABSTOP, lx + lw - 116, H - 50, 116, 28, IDC_CLOSE);
+    if (g_updCheck && GetTickCount64() - g_updLastCheck > 120000) CheckForUpdate();   // a new version shows up at once
 
     // ---- right column: Roblox optimization, profile and every choice on one page
     const int rx = 424, rw = W - 12 - rx, jx = rx + 16, jw = rw - 32;
@@ -3496,8 +3530,10 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                     g_tray.uFlags |= NIF_INFO;
                     g_tray.dwInfoFlags = NIIF_INFO;
                     swprintf_s(g_tray.szInfoTitle, TR(L"SecretBlox %s è uscito", L"SecretBlox %s is out"), g_updVersion);
-                    wcscpy_s(g_tray.szInfo, TR(L"Clicca qui, poi \"Aggiorna\": si installa da solo.",
-                                               L"Click here, then \"Update\": it installs by itself."));
+                    wcsncpy_s(g_tray.szInfo, g_updNotes, _TRUNCATE);   // what is new, then how to get it
+                    if (g_updNotes[0]) wcsncat_s(g_tray.szInfo, _countof(g_tray.szInfo), L"\n", _TRUNCATE);
+                    wcsncat_s(g_tray.szInfo, _countof(g_tray.szInfo), TR(L"Clicca qui, poi \"Aggiorna\": si installa da solo.",
+                                                L"Click here, then \"Update\": it installs by itself."), _TRUNCATE);
                     Shell_NotifyIconW(NIM_MODIFY, &g_tray);
                     g_tray.uFlags &= ~NIF_INFO;
                 }
@@ -3691,7 +3727,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
     LONGLONG retryAt = 0, lastCheck = 0;
     LARGE_INTEGER started;
     QueryPerformanceCounter(&started);
-    LONGLONG nextUpdateCheck = started.QuadPart + g_freq.QuadPart * 20;   // 20 s after start, then every 6 hours
+    LONGLONG nextUpdateCheck = started.QuadPart + g_freq.QuadPart * 20;   // 20 s after start, then every half hour
     LONGLONG nextLogCheck = started.QuadPart + g_freq.QuadPart * 30;
     while (!g_quit) {
         MSG m;
@@ -3707,7 +3743,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdLine, int) {
         LARGE_INTEGER now;
         QueryPerformanceCounter(&now);
         if (g_updCheck && now.QuadPart > nextUpdateCheck) {
-            nextUpdateCheck = now.QuadPart + g_freq.QuadPart * 6 * 3600;
+            nextUpdateCheck = now.QuadPart + g_freq.QuadPart * 30 * 60;   // every half hour
             CheckForUpdate();
         }
         // every minute: a Roblox log changed (a game was joined): the launcher's list is brought up to date

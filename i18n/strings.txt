@@ -355,12 +355,6 @@ es: Actualizar lista
 pt: Atualizar lista
 fr: Actualiser
 
-en: Motion blur in Roblox   (Ctrl+Alt+B)
-ro: Motion blur în Roblox   (Ctrl+Alt+B)
-es: Motion blur en Roblox   (Ctrl+Alt+B)
-pt: Motion blur no Roblox   (Ctrl+Alt+B)
-fr: Motion blur dans Roblox   (Ctrl+Alt+B)
-
 en: Trail length
 ro: Lungime dâră
 es: Largo estela
@@ -1205,3 +1199,249 @@ ro: Dezinstalează SecretBlox
 es: Desinstalar SecretBlox
 pt: Desinstalar o SecretBlox
 fr: Désinstaller SecretBlox
+
+en: Motion blur in Roblox (beta)   Ctrl+Alt+B
+ro: Motion blur în Roblox (beta)   Ctrl+Alt+B
+es: Motion blur en Roblox (beta)   Ctrl+Alt+B
+pt: Motion blur no Roblox (beta)   Ctrl+Alt+B
+fr: Motion blur dans Roblox (bêta)   Ctrl+Alt+B
+
+en: Motion blur in Roblox (beta)
+ro: Motion blur în Roblox (beta)
+es: Motion blur en Roblox (beta)
+pt: Motion blur no Roblox (beta)
+fr: Motion blur dans Roblox (bêta)
+
+en: Motion blur in Sober (beta)
+ro: Motion blur în Sober (beta)
+es: Motion blur en Sober (beta)
+pt: Motion blur no Sober (beta)
+fr: Motion blur dans Sober (bêta)
+
+en: Motion blur on (beta)
+ro: Motion blur pornit (beta)
+es: Motion blur activado (beta)
+pt: Motion blur ligado (beta)
+fr: Motion blur activé (bêta)
+
+en: Beta: with low FPS it can glitch the picture. At least 120 FPS recommended.
+ro: Beta: cu puține FPS poate strica imaginea. Recomandat cel puțin 120 FPS.
+es: Beta: con pocos FPS puede dar fallos visuales. Se recomiendan al menos 120 FPS.
+pt: Beta: com poucos FPS pode dar falhas visuais. Recomendam-se pelo menos 120 FPS.
+br: Beta: com poucos FPS pode dar falhas visuais. Recomendado pelo menos 120 FPS.
+fr: Bêta : avec peu de FPS, l'image peut avoir des défauts. Au moins 120 FPS conseillés.
+
+en: Status: active on %s, shorter trail: the game runs at %d FPS (at least 120 recommended)
+ro: Stare: activ pe %s, dâră mai scurtă: jocul merge la %d FPS (recomandat cel puțin 120)
+es: Estado: activo en %s, estela más corta: el juego va a %d FPS (se recomiendan al menos 120)
+pt: Estado: ativo em %s, rasto mais curto: o jogo está a %d FPS (recomendam-se pelo menos 120)
+br: Status: ativo em %s, rastro mais curto: o jogo está a %d FPS (recomendado pelo menos 120)
+fr: État : actif sur %s, traînée plus courte : le jeu tourne à %d FPS (au moins 120 conseillés)
+
+en: Shorter trail: the game runs at %d FPS (at least 120 recommended).
+ro: Dâră mai scurtă: jocul merge la %d FPS (recomandat cel puțin 120).
+es: Estela más corta: el juego va a %d FPS (se recomiendan al menos 120).
+pt: Rasto mais curto: o jogo está a %d FPS (recomendam-se pelo menos 120).
+br: Rastro mais curto: o jogo está a %d FPS (recomendado pelo menos 120).
+fr: Traînée plus courte : le jeu tourne à %d FPS (au moins 120 conseillés).
+
+en: SecretBlox %s  ·  stays active in the background
+ro: SecretBlox %s  ·  rămâne activ în fundal
+es: SecretBlox %s  ·  sigue activo en segundo plano
+pt: SecretBlox %s  ·  fica ativo em segundo plano
+fr: SecretBlox %s  ·  reste actif en arrière-plan
+
+en: SecretBlox %@  ·  stays active in the menu bar
+ro: SecretBlox %@  ·  rămâne activ în bara de meniu
+es: SecretBlox %@  ·  sigue activo en la barra de menús
+pt: SecretBlox %@  ·  fica ativo na barra de menus
+fr: SecretBlox %@  ·  reste actif dans la barre des menus
+
+en: New version: SecretBlox %@!
+ro: Versiune nouă: SecretBlox %@!
+es: ¡Nueva versión: SecretBlox %@!
+pt: Nova versão: SecretBlox %@!
+fr: Nouvelle version : SecretBlox %@ !
+
+en: Where
+ro: Unde
+es: Dónde
+pt: Onde
+fr: Où
+
+en: Inside Sober (recommended)
+ro: În Sober (recomandat)
+es: Dentro de Sober (recomendado)
+pt: Dentro do Sober (recomendado)
+fr: Dans Sober (conseillé)
+
+en: Window over the game
+ro: Fereastră peste joc
+es: Ventana sobre el juego
+pt: Janela por cima do jogo
+fr: Fenêtre par-dessus le jeu
+
+en: Start SecretBlox when you log in
+ro: Pornește SecretBlox la autentificare
+es: Iniciar SecretBlox al iniciar sesión
+pt: Iniciar o SecretBlox ao iniciar sessão
+br: Iniciar o SecretBlox ao entrar na sessão
+fr: Lancer SecretBlox à la connexion
+
+en: Like the system
+ro: Ca sistemul
+es: Como el sistema
+pt: Como o sistema
+fr: Comme le système
+
+en: Sober optimization
+ro: Optimizare Sober
+es: Optimización de Sober
+pt: Otimização do Sober
+fr: Optimisation de Sober
+
+en: Leave Sober alone
+ro: Nu modifica Sober
+es: No modificar Sober
+pt: Não modificar o Sober
+fr: Ne pas modifier Sober
+
+en: SecretBlox is not running: starting it...
+ro: SecretBlox nu rulează: îl pornesc...
+es: SecretBlox no está en ejecución: lo inicio...
+pt: O SecretBlox não está a correr: vou iniciá-lo...
+br: O SecretBlox não está em execução: iniciando...
+fr: SecretBlox n'est pas lancé : je le démarre...
+
+en: Cannot save the settings.
+ro: Nu pot salva setările.
+es: No puedo guardar los ajustes.
+mx: No puedo guardar la configuración.
+pt: Não consigo guardar as definições.
+br: Não consigo salvar as configurações.
+fr: Impossible d'enregistrer les réglages.
+
+en: Applied. It takes effect the next time you open Sober.
+ro: Aplicat. Se aplică data viitoare când deschizi Sober.
+es: Aplicado. Vale desde la próxima vez que abras Sober.
+pt: Aplicado. Vale a partir da próxima vez que abrires o Sober.
+br: Aplicado. Vale a partir da próxima vez que você abrir o Sober.
+fr: Appliqué. Pris en compte au prochain lancement de Sober.
+
+en: SecretBlox updated: open this window again.
+ro: SecretBlox actualizat: redeschide această fereastră.
+es: SecretBlox actualizado: vuelve a abrir esta ventana.
+pt: SecretBlox atualizado: volta a abrir esta janela.
+br: SecretBlox atualizado: abra esta janela de novo.
+fr: SecretBlox mis à jour : rouvre cette fenêtre.
+
+en: On the Mac SecretBlox does not change Roblox's settings for now (no FastFlags).
+ro: Pe Mac, deocamdată SecretBlox nu schimbă setările Roblox (fără FastFlag-uri).
+es: En el Mac, por ahora SecretBlox no cambia los ajustes de Roblox (sin FastFlags).
+mx: En la Mac, por ahora SecretBlox no cambia la configuración de Roblox (sin FastFlags).
+pt: No Mac, por agora o SecretBlox não muda as definições do Roblox (sem FastFlags).
+br: No Mac, por enquanto o SecretBlox não muda as configurações do Roblox (sem FastFlags).
+fr: Sur Mac, SecretBlox ne modifie pas encore les réglages de Roblox (pas de FastFlags).
+
+en: Play  (your games)
+ro: Joacă  (jocurile tale)
+es: Jugar  (tus juegos)
+pt: Jogar  (os teus jogos)
+br: Jogar  (seus jogos)
+fr: Jouer  (tes jeux)
+
+en: Add a game below: paste its Roblox link (or its number), or in Roblox use \"Share\" and pick SecretBlox.
+ro: Adaugă un joc mai jos: lipește linkul lui de Roblox (sau numărul), ori în Roblox folosește \"Distribuie\" și alege SecretBlox.
+es: Añade un juego abajo: pega su enlace de Roblox (o su número), o en Roblox usa \"Compartir\" y elige SecretBlox.
+mx: Agrega un juego abajo: pega su enlace de Roblox (o su número), o en Roblox usa \"Compartir\" y elige SecretBlox.
+pt: Adiciona um jogo aqui em baixo: cola o link do Roblox (ou o número), ou no Roblox usa \"Partilhar\" e escolhe o SecretBlox.
+br: Adicione um jogo aqui embaixo: cole o link do Roblox (ou o número), ou no Roblox use \"Compartilhar\" e escolha o SecretBlox.
+fr: Ajoute un jeu ci-dessous : colle son lien Roblox (ou son numéro), ou dans Roblox utilise « Partager » et choisis SecretBlox.
+
+en: Game link or number
+ro: Linkul sau numărul jocului
+es: Enlace o número del juego
+pt: Link ou número do jogo
+fr: Lien ou numéro du jeu
+
+en: Add
+ro: Adaugă
+es: Añadir
+mx: Agregar
+pt: Adicionar
+fr: Ajouter
+
+en: Tap a server to join it. The ping is the average of the players in that server.
+ro: Atinge un server ca să intri. Pingul este media jucătorilor de pe acel server.
+es: Toca un servidor para entrar. El ping es la media de los jugadores de ese servidor.
+mx: Toca un servidor para entrar. El ping es el promedio de los jugadores de ese servidor.
+pt: Toca num servidor para entrar. O ping é a média dos jogadores desse servidor.
+br: Toque em um servidor para entrar. O ping é a média dos jogadores desse servidor.
+fr: Touche un serveur pour le rejoindre. Le ping est la moyenne des joueurs de ce serveur.
+
+en: Like the phone
+ro: Ca telefonul
+es: Como el teléfono
+mx: Como el celular
+pt: Como o telemóvel
+br: Como o celular
+fr: Comme le téléphone
+
+en: Download the new version
+ro: Descarcă versiunea nouă
+es: Descargar la versión nueva
+pt: Transferir a versão nova
+br: Baixar a versão nova
+fr: Télécharger la nouvelle version
+
+en: On Android SecretBlox is the launcher: Android does not let other apps change Roblox (no FastFlags) or add a motion blur without recording the screen.
+ro: Pe Android, SecretBlox este lansatorul: Android nu permite altor aplicații să modifice Roblox (fără FastFlag-uri) sau să adauge motion blur fără să înregistreze ecranul.
+es: En Android, SecretBlox es el lanzador: Android no deja que otras apps cambien Roblox (sin FastFlags) ni que añadan motion blur sin grabar la pantalla.
+mx: En Android, SecretBlox es el lanzador: Android no deja que otras apps cambien Roblox (sin FastFlags) ni que agreguen motion blur sin grabar la pantalla.
+pt: No Android, o SecretBlox é o lançador: o Android não deixa outras apps mudar o Roblox (sem FastFlags) nem pôr motion blur sem gravar o ecrã.
+br: No Android, o SecretBlox é o lançador: o Android não deixa outros apps mudarem o Roblox (sem FastFlags) nem colocarem motion blur sem gravar a tela.
+fr: Sur Android, SecretBlox est le lanceur : Android ne laisse pas les autres apps modifier Roblox (pas de FastFlags) ni ajouter un motion blur sans enregistrer l'écran.
+
+en: Remove %s from the list?
+ro: Scoți %s din listă?
+es: ¿Quitar %s de la lista?
+pt: Tirar %s da lista?
+fr: Retirer %s de la liste ?
+
+en: Remove
+ro: Scoate
+es: Quitar
+pt: Tirar
+fr: Retirer
+
+en: Cancel
+ro: Anulează
+es: Cancelar
+pt: Cancelar
+fr: Annuler
+
+en: No game found in this text: paste the link of the game's page.
+ro: Nu găsesc niciun joc în acest text: lipește linkul paginii jocului.
+es: No encuentro ningún juego en este texto: pega el enlace de la página del juego.
+pt: Não encontro nenhum jogo neste texto: cola o link da página do jogo.
+br: Não encontrei nenhum jogo neste texto: cole o link da página do jogo.
+fr: Aucun jeu trouvé dans ce texte : colle le lien de la page du jeu.
+
+en: Looking for the game...
+ro: Caut jocul...
+es: Buscando el juego...
+pt: A procurar o jogo...
+br: Procurando o jogo...
+fr: Recherche du jeu...
+
+en: Roblox does not know this game (or does not answer).
+ro: Roblox nu cunoaște acest joc (sau nu răspunde).
+es: Roblox no conoce este juego (o no responde).
+pt: O Roblox não conhece este jogo (ou não responde).
+fr: Roblox ne connaît pas ce jeu (ou ne répond pas).
+
+en: players
+ro: jucători
+es: jugadores
+pt: jogadores
+fr: joueurs

@@ -7,6 +7,7 @@ BIN="$HOME/.local/bin"
 SHARE="$HOME/.local/share"
 APPS="$SHARE/applications"
 AUTO="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
+GUI=
 case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in it*) IT=1 ;; *) IT= ;; esac
 say() { if [ -n "$IT" ]; then echo "$1"; else echo "$2"; fi; }
 
@@ -26,12 +27,29 @@ if ! "$BIN/secretblox" --help >/dev/null 2>&1; then
   sh "$DIR/sorgente/build.sh"
   install -m 755 "$DIR/sorgente/secretblox" "$BIN/secretblox"
   install -m 755 "$DIR/sorgente/libsecretblox_vk.so" "$SHARE/secretblox/libsecretblox_vk.so"
+  GUI="$DIR/sorgente/secretblox-gui"
 fi
 for s in 256 128 64 48 32; do
   mkdir -p "$SHARE/icons/hicolor/${s}x${s}/apps"
   install -m 644 "$DIR/icone/secretblox-$s.png" "$SHARE/icons/hicolor/${s}x${s}/apps/secretblox.png"
 done
 install -m 755 "$DIR/uninstall.sh" "$SHARE/secretblox/uninstall.sh"
+install -m 644 "$DIR/icone/banner.png" "$SHARE/secretblox/banner.png"
+
+# the settings window (Qt 6): the menu entry opens it; without Qt 6 the entry turns the blur on and off as before
+OPEN="\"$BIN/secretblox\" --toggle"
+GUI="${GUI:-$DIR/secretblox-gui}"
+if [ -f "$GUI" ]; then
+  install -m 755 "$GUI" "$BIN/secretblox-gui"
+  if ldd "$BIN/secretblox-gui" 2>/dev/null | grep -q "not found"; then
+    say "La finestra di SecretBlox ha bisogno di Qt 6: installalo e rilancia questo script" \
+        "The SecretBlox window needs Qt 6: install it and run this script again"
+    say "  (CachyOS/Arch: sudo pacman -S qt6-base   Fedora: sudo dnf install qt6-qtbase-gui   Ubuntu/Debian: sudo apt install libqt6widgets6 libqt6network6)" \
+        "  (CachyOS/Arch: sudo pacman -S qt6-base   Fedora: sudo dnf install qt6-qtbase-gui   Ubuntu/Debian: sudo apt install libqt6widgets6 libqt6network6)"
+  else
+    OPEN="\"$BIN/secretblox-gui\""
+  fi
+fi
 
 cat > "$APPS/secretblox.desktop" <<DESK
 [Desktop Entry]
@@ -43,17 +61,26 @@ GenericName[ro]=Motion blur pentru Roblox
 GenericName[es]=Motion blur para Roblox
 GenericName[pt]=Motion blur para o Roblox
 GenericName[fr]=Motion blur pour Roblox
-Comment=Turns SecretBlox's motion blur on or off (Sober)
-Comment[it]=Accende o spegne il motion blur di SecretBlox (Sober)
-Comment[ro]=Pornește sau oprește motion blur-ul SecretBlox (Sober)
-Comment[es]=Activa o desactiva el motion blur de SecretBlox (Sober)
-Comment[pt]=Liga ou desliga o motion blur do SecretBlox (Sober)
-Comment[fr]=Active ou désactive le motion blur de SecretBlox (Sober)
-Exec="$BIN/secretblox" --toggle
+Comment=Last games, servers, motion blur and optimization for Roblox (Sober)
+Comment[it]=Ultimi giochi, server, motion blur e ottimizzazione per Roblox (Sober)
+Comment[ro]=Ultimele jocuri, servere, motion blur și optimizare pentru Roblox (Sober)
+Comment[es]=Últimos juegos, servidores, motion blur y optimización para Roblox (Sober)
+Comment[pt]=Últimos jogos, servidores, motion blur e otimização para o Roblox (Sober)
+Comment[fr]=Derniers jeux, serveurs, motion blur et optimisation pour Roblox (Sober)
+Exec=$OPEN
 Icon=secretblox
 Categories=Game;Utility;
 Keywords=roblox;sober;motion blur;
-Actions=status;update;max;balanced;performance;auto;restore;uninstall;
+Actions=toggle;status;update;max;balanced;performance;auto;restore;uninstall;
+
+[Desktop Action toggle]
+Name=Motion blur on / off
+Name[it]=Motion blur acceso / spento
+Name[ro]=Motion blur pornit / oprit
+Name[es]=Motion blur activado / desactivado
+Name[pt]=Motion blur ligado / desligado
+Name[fr]=Motion blur activé / désactivé
+Exec="$BIN/secretblox" --toggle
 
 [Desktop Action status]
 Name=What SecretBlox is doing
@@ -130,6 +157,9 @@ Name[fr]=Désinstaller SecretBlox
 Exec=sh "$SHARE/secretblox/uninstall.sh"
 DESK
 
+# start at login, unless it was turned off in the window (Hidden=true): an update keeps that choice
+OFF=
+grep -q '^Hidden=true' "$AUTO/secretblox.desktop" 2>/dev/null && OFF=1
 cat > "$AUTO/secretblox.desktop" <<DESK
 [Desktop Entry]
 Type=Application
@@ -141,6 +171,7 @@ Icon=secretblox
 X-KDE-autostart-phase=2
 NoDisplay=true
 DESK
+[ -n "$OFF" ] && echo "Hidden=true" >> "$AUTO/secretblox.desktop"
 
 "$BIN/secretblox" --install-layer || true
 command -v kbuildsycoca6 >/dev/null 2>&1 && kbuildsycoca6 >/dev/null 2>&1 || true
@@ -150,5 +181,5 @@ echo
 say "Fatto! SecretBlox è attivo e partirà da solo a ogni accesso." "Done! SecretBlox is running and will start by itself every time you log in."
 say "Chiudi Sober se è aperto e riaprilo: il motion blur lavora dentro Sober, niente da scegliere." \
     "Close Sober if it is open and start it again: the motion blur works inside Sober, nothing to choose."
-say "Nel menu delle applicazioni trovi 'SecretBlox' (clic = accendi/spegni) e, col tasto destro, profili e altre opzioni." \
-    "In the application menu you will find 'SecretBlox' (click = on/off); right-click it for profiles and more."
+say "Nel menu delle applicazioni trovi 'SecretBlox': apre la finestra con gli ultimi giochi, i server, il motion blur e l'ottimizzazione." \
+    "In the application menu you will find 'SecretBlox': it opens the window with your last games, servers, motion blur and optimization."

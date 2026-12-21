@@ -13,8 +13,8 @@ import ScreenCaptureKit
 import ServiceManagement
 
 let robloxBundleIDs: Set<String> = ["com.roblox.RobloxPlayer"]
-let sbBuild = 21              // decides which version is newer (compared with version.txt on GitHub)
-let sbVersion = "1.10 alpha"
+let sbBuild = 22              // decides which version is newer (compared with version.txt on GitHub)
+let sbVersion = "1.11 alpha"
 let updInfoURL = URL(string: "https://github.com/SecretOfEternity/SecretBlox/releases/latest/download/version.txt")!
 let updZipURL = URL(string: "https://github.com/SecretOfEternity/SecretBlox/releases/latest/download/SecretBlox-Mac.zip")!
 let maxCaptureSide: CGFloat = 2560
@@ -45,7 +45,7 @@ func log(_ s: String) {
 enum Settings {
     static let d = UserDefaults.standard
     static var enabled: Bool {
-        get { d.object(forKey: "enabled") as? Bool ?? true }
+        get { d.object(forKey: "enabled") as? Bool ?? false }   // the blur is a beta: off until turned on
         set { d.set(newValue, forKey: "enabled") }
     }
     static var amount: Int {
@@ -531,6 +531,8 @@ final class Renderer {
     // The blur is drawn over the game one picture late: at a low frame rate that gap gets big and a moving scene shows
     // a second, shifted copy (a "mirror" look), so below about 50 FPS the blur fades and below 30 it is off.
     var fade: Float = 1
+    var lowFps: Float = 1   // 1 at 110 FPS or more ... 0.45 at 40 FPS
+    var gameFps: Double { 1.0 / dtAvg }
     var testTarget: MTLTexture?   // self test: draw here instead of on screen
     var frames = 0
     var lastReport = Date()
@@ -675,8 +677,14 @@ final class Renderer {
                 let scale = Float(max(w, h)) / 1920.0
                 let slow = Float(min(max((1.0 / dtAvg - 30.0) / 20.0, 0.0), 1.0))
                 fade += (slow * slow * (3 - 2 * slow) - fade) * 0.15
-                var u = Uniforms(amount: Float(amountPct) / 100.0 * Float(min(max((1.0 / 120) / dtAvg, 0.3), 2.0)),
-                                 maxLen: 64.0 * max(scale, 0.5),
+                // The blur is drawn over the game a picture late: at 60 FPS that is long enough for a long trail to show
+                // the late picture next to the new one, so below about 110 FPS the trails get shorter (at 60 FPS
+                // "Normal" is about what "Light" is at 120).
+                var q = Float(min(max((1.0 / dtAvg - 40.0) / 70.0, 0.0), 1.0))
+                q = q * q * (3 - 2 * q)
+                lowFps = testTarget == nil ? 0.45 + 0.55 * q : 1
+                var u = Uniforms(amount: Float(amountPct) / 100.0 * Float(min(max((1.0 / 120) / dtAvg, 0.3), 2.0)) * lowFps,
+                                 maxLen: 64.0 * max(scale, 0.5) * (0.5 + 0.5 * (lowFps - 0.45) / 0.55),
                                  size: SIMD2<Float>(Float(w), Float(h)), fade: testTarget == nil ? fade : 1)
                 re.setFragmentBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 0)
                 re.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
@@ -821,9 +829,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, SCStre
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(timer!, forMode: .common)
 
-        // new versions: a minute after start, then every 6 hours
-        DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in self?.checkUpdate() }
-        updTimer = Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { [weak self] _ in self?.checkUpdate() }
+        // new versions: 20 seconds after start, then every half hour (and when the menu or the window opens)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in self?.checkUpdate() }
+        updTimer = Timer.scheduledTimer(withTimeInterval: 30 * 60, repeats: true) { [weak self] _ in self?.checkUpdate() }
+
+        // the window opens by itself the first time; later from the menu, or by opening the app again
+        if !UserDefaults.standard.bool(forKey: "windowShown") {
+            UserDefaults.standard.set(true, forKey: "windowShown")
+            openWindow()
+        }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        openWindow()
+        return true
+    }
+
+    // MARK: the window
+
+    var settingsWindow: SettingsWindow?
+
+    @objc func openWindow() {
+        if settingsWindow == nil { settingsWindow = SettingsWindow(app: self) }
+        settingsWindow?.show()
+    }
+
+    func languageChanged() {
+        buildMenu()
+        tick()
+        if let w = settingsWindow, w.window.isVisible {   // built again in the new language, in the same place
+            let origin = w.window.frame.origin
+            w.window.close()
+            settingsWindow = SettingsWindow(app: self)
+            settingsWindow?.window.setFrameOrigin(origin)
+            settingsWindow?.show()
+        } else {
+            settingsWindow = nil
+        }
+    }
+
+    /// The motion blur's state, for the window: what it does, and whether the trail is shorter because of a low frame rate
+    func statusLine() -> String {
+        var t = statusText
+        if Settings.enabled, overlay.isVisible, let r = renderer, r.lowFps < 0.95 {
+            t += "\n" + String(format: T("Scia più corta: il gioco va a %d FPS (consigliati almeno 120).",
+                                         "Shorter trail: the game runs at %d FPS (at least 120 recommended)."), Int(r.gameFps.rounded()))
+        }
+        return t
     }
 
     // MARK: updates
@@ -832,9 +884,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, SCStre
 
     var updTimer: Timer?
     var updVersion: String?   // newer version available
+    var updNotes = ""         // what is new in it
+    var lastUpdateCheck = Date.distantPast
+
+    func checkUpdateSoon() {
+        if Date().timeIntervalSince(lastUpdateCheck) > 120 { checkUpdate() }
+    }
 
     func checkUpdate() {
         guard Settings.d.object(forKey: "updateCheck") as? Bool ?? true else { return }
+        lastUpdateCheck = Date()
         var req = URLRequest(url: updInfoURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         req.setValue("SecretBlox/\(sbBuild)", forHTTPHeaderField: "User-Agent")
         URLSession.shared.dataTask(with: req) { [weak self] data, resp, _ in
@@ -844,19 +903,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, SCStre
                 return
             }
             var build = 0
-            var version = ""
+            var version = "", notes = "", notesEn = ""
+            // the notes in this language: es-MX, pt-BR and fr-CA use es, pt and fr; English when the language has none
+            let mine = "notes_" + String(currentLang.prefix(2))
             for line in text.split(whereSeparator: { $0 == "\n" || $0 == "\r" }) {
                 let kv = line.split(separator: "=", maxSplits: 1).map(String.init)
                 if kv.count != 2 { continue }
-                if kv[0] == "build" { build = Int(kv[1].trimmingCharacters(in: .whitespaces)) ?? 0 }
-                if kv[0] == "version" { version = kv[1].trimmingCharacters(in: .whitespaces) }
+                let v = kv[1].trimmingCharacters(in: .whitespaces)
+                if kv[0] == "build" { build = Int(v) ?? 0 }
+                if kv[0] == "version" { version = v }
+                if kv[0] == mine { notes = v }
+                if kv[0] == "notes_en" { notesEn = v }
             }
+            if notes.isEmpty { notes = notesEn }
             log("update check: published build \(build) (\(version)), this is \(sbBuild)")
             guard build > sbBuild, !version.isEmpty else { return }
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 self.updVersion = version
+                self.updNotes = notes
                 self.buildMenu()
+                self.settingsWindow?.updateVersionLine()
                 if Settings.d.integer(forKey: "updateSeen") != build {
                     Settings.d.set(build, forKey: "updateSeen")
                     self.announceUpdate(version)
@@ -869,7 +936,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, SCStre
         NSApp.activate(ignoringOtherApps: true)
         let a = NSAlert()
         a.messageText = String(format: T("È uscito SecretBlox %@", "SecretBlox %@ is out"), version)
-        a.informativeText = T("Scarico il nuovo zip? Poi apri l'app dentro lo zip e spostala in Applicazioni al posto della vecchia (chiudi prima SecretBlox dal menu).",
+        a.informativeText = (updNotes.isEmpty ? "" : updNotes + "\n\n") + T("Scarico il nuovo zip? Poi apri l'app dentro lo zip e spostala in Applicazioni al posto della vecchia (chiudi prima SecretBlox dal menu).",
                               "Download the new zip? Then open the app inside it and move it to Applications in place of the old one (quit SecretBlox from its menu first).")
         a.addButton(withTitle: T("Scarica", "Download"))
         a.addButton(withTitle: T("Più tardi", "Later"))
@@ -904,12 +971,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, SCStre
         let st = item(statusText, nil)
         st.isEnabled = false
         menu.addItem(st)
+        menu.addItem(item(T("Apri SecretBlox", "Open SecretBlox"), #selector(openWindow), key: "o", bold: true))
         if let v = updVersion {
             menu.addItem(item(String(format: T("Aggiorna a %@…", "Update to %@…"), v), #selector(downloadUpdate), bold: true))
         }
         menu.addItem(.separator())
 
-        let on = item(T("Motion blur acceso", "Motion blur on"), #selector(toggleBlur), key: "b")
+        let on = item(T("Motion blur acceso (beta)", "Motion blur on (beta)"), #selector(toggleBlur), key: "b")
         on.state = Settings.enabled ? .on : .off
         menu.addItem(on)
 
@@ -954,24 +1022,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, SCStre
     func menuWillOpen(_ menu: NSMenu) {
         permissionOK = permissionOK || CGPreflightScreenCaptureAccess()
         buildMenu()
+        checkUpdateSoon()
     }
 
     @objc func toggleBlur() {
         Settings.enabled.toggle()
         log("motion blur \(Settings.enabled ? "on" : "off")")
         tick()
+        settingsWindow?.blurCheck.state = Settings.enabled ? .on : .off
     }
 
     @objc func setAmount(_ sender: NSMenuItem) {
         Settings.amount = sender.tag
         setShared(visible: overlay.isVisible)
+        settingsWindow?.slider.doubleValue = Double(sender.tag)
+        settingsWindow?.amountLabel.stringValue = "\(sender.tag)%"
     }
 
     @objc func toggleLogin() { setLogin(SMAppService.mainApp.status != .enabled) }
 
     @objc func setLanguage(_ sender: NSMenuItem) {
         Settings.language = (sender.representedObject as? String) ?? "auto"
-        tick()
+        languageChanged()
     }
 
     func setLogin(_ on: Bool) {

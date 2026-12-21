@@ -19,4 +19,11 @@ c++ -std=c++17 -O2 -Ibuild -c secretblox.cpp $(pkg-config --cflags gio-2.0 gio-u
 c++ -o secretblox build/secretblox.o build/pwcap.o build/proto/*-protocol.o \
   $(pkg-config --libs libpipewire-0.3 wayland-egl wayland-client egl opengl gio-2.0 gio-unix-2.0) -lm
 c++ -std=c++17 -O2 -fPIC -shared -fvisibility=hidden -Wl,--version-script=vklayer.map vklayer.cpp -o libsecretblox_vk.so
+# the settings window needs Qt 6 (Arch: qt6-base, Fedora: qt6-qtbase-devel, Ubuntu/Debian: qt6-base-dev)
+if pkg-config --exists Qt6Widgets Qt6Network 2>/dev/null; then
+  c++ -std=c++17 -O2 -fPIC gui.cpp $(pkg-config --cflags --libs Qt6Widgets Qt6Network) -o secretblox-gui
+  echo "Done / Fatto: $(pwd)/secretblox-gui"
+else
+  echo "Qt 6 not found: the settings window (secretblox-gui) is not built / Qt 6 non trovato: niente finestra"
+fi
 echo "Done / Fatto: $(pwd)/secretblox $(pwd)/libsecretblox_vk.so"

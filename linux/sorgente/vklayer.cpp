@@ -672,7 +672,10 @@ static VkSemaphore Process(DeviceData* d, Swapchain* s, VkQueue queue, uint32_t 
         double now = ts.tv_sec + ts.tv_nsec * 1e-9, dt = testDt > 0 ? testDt : now - s->lastT;
         if (s->lastT > 0 || testDt > 0) s->dtAvg += (std::fmin(std::fmax(dt, 1.0 / 500), 1.0 / 15) - s->dtAvg) * 0.2;
         s->lastT = now;
-        s->amountScale = (float)std::fmin(std::fmax((1.0 / 120) / s->dtAvg, 0.3), 2.0);
+        // below about 110 FPS the motion between two pictures is large and harder to measure: somewhat shorter trails
+        double q = std::fmin(std::fmax((1.0 / s->dtAvg - 40.0) / 70.0, 0.0), 1.0);
+        q = q * q * (3 - 2 * q);
+        s->amountScale = (float)(std::fmin(std::fmax((1.0 / 120) / s->dtAvg, 0.3), 2.0) * (testDt > 0 ? 1.0 : 0.7 + 0.3 * q));
     }
     int par = (int)(s->frameNo & 1);
     int cur = par;

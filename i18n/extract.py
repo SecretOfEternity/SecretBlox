@@ -68,6 +68,13 @@ def swift_literals(text, pos):
         found = True
     return (out, i) if found else (None, pos)
 
+def pairs_gui_rows(path):
+    """The Linux window's table of choices: {"it", "en", "key", {{"it", "en"}, ...}}"""
+    text = open(path, encoding='utf-8').read()
+    m = re.search(r'std::vector<OptRow> optRows\(\) const \{(.*?)\n    \}', text, re.S)
+    if not m: return []
+    return [(en, it) for it, en in re.findall(r'\{"([^"]*)", "([^"]*)"', m.group(1))]
+
 def pairs_swift(path):
     text = open(path, encoding='utf-8').read()
     res = []
@@ -81,6 +88,10 @@ def pairs_swift(path):
         res.append((en, it))
     return res
 
+def pairs_java(path):
+    """T("italian" + "...", "english" + "...") in the Android app (Java joins literals with +, like Swift)"""
+    return pairs_swift(path)
+
 def pairs_nsis(path):
     text = open(path, encoding='utf-8').read()
     en = dict(re.findall(r'LangString (\w+) \$\{LANG_ENGLISH\} "([^"]*)"', text))
@@ -90,9 +101,11 @@ def pairs_nsis(path):
 def all_pairs():
     srcs = {
         'windows': pairs_c(os.path.join(ROOT, 'windows/SecretBlox.cpp')) + pairs_tables(os.path.join(ROOT, 'windows/SecretBlox.cpp')),
-        'linux': pairs_c(os.path.join(ROOT, 'linux/sorgente/secretblox.cpp')) + pairs_tables(os.path.join(ROOT, 'linux/sorgente/secretblox.cpp')),
-        'mac': pairs_swift(os.path.join(ROOT, 'mac/main.swift')),
+        'linux': pairs_c(os.path.join(ROOT, 'linux/sorgente/secretblox.cpp')) + pairs_tables(os.path.join(ROOT, 'linux/sorgente/secretblox.cpp'))
+                 + pairs_c(os.path.join(ROOT, 'linux/sorgente/gui.cpp')) + pairs_c(os.path.join(ROOT, 'linux/sorgente/gui.cpp'), 'QT') + pairs_gui_rows(os.path.join(ROOT, 'linux/sorgente/gui.cpp')),
+        'mac': pairs_swift(os.path.join(ROOT, 'mac/main.swift')) + pairs_swift(os.path.join(ROOT, 'mac/window.swift')),
         'installer': pairs_nsis(os.path.join(ROOT, 'windows/installer.nsi')),
+        'android': pairs_java(os.path.join(ROOT, 'android/src/io/github/secretofeternity/secretblox/MainActivity.java')),
     }
     return srcs
 

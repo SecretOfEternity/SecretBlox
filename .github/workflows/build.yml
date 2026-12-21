@@ -32,7 +32,7 @@ jobs:
       - name: Tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y g++ pkg-config libpipewire-0.3-dev libspa-0.2-dev libwayland-dev libwayland-bin libegl-dev libgl-dev libopengl-dev libglib2.0-dev libvulkan-dev glslang-tools weston vulkan-tools mesa-vulkan-drivers python3-opencv
+          sudo apt-get install -y g++ pkg-config libpipewire-0.3-dev libspa-0.2-dev libwayland-dev libwayland-bin libegl-dev libgl-dev libopengl-dev libglib2.0-dev libvulkan-dev glslang-tools weston vulkan-tools mesa-vulkan-drivers python3-opencv qt6-base-dev
       - name: Shaders match their sources
         run: |
           sh linux/sorgente/shaders/make.sh
@@ -40,7 +40,8 @@ jobs:
       - name: Build
         run: |
           sh linux/sorgente/build.sh
-          strip linux/sorgente/secretblox linux/sorgente/libsecretblox_vk.so
+          test -x linux/sorgente/secretblox-gui
+          strip linux/sorgente/secretblox linux/sorgente/libsecretblox_vk.so linux/sorgente/secretblox-gui
           objdump -T linux/sorgente/secretblox linux/sorgente/libsecretblox_vk.so | grep -oE "GLIBC_[0-9.]+" | sort -V | tail -1
       - name: Test the Vulkan layer (weston headless + vkcube on lavapipe)
         run: sh linux/sorgente/tests/test-layer.sh
@@ -50,14 +51,33 @@ jobs:
         run: |
           mkdir -p out/SecretBlox-Linux
           cp -r linux/. out/SecretBlox-Linux/
-          rm -rf out/SecretBlox-Linux/sorgente/build out/SecretBlox-Linux/sorgente/secretblox out/SecretBlox-Linux/sorgente/libsecretblox_vk.so
-          cp linux/sorgente/secretblox linux/sorgente/libsecretblox_vk.so out/SecretBlox-Linux/
-          chmod +x out/SecretBlox-Linux/secretblox out/SecretBlox-Linux/*.sh out/SecretBlox-Linux/sorgente/*.sh out/SecretBlox-Linux/sorgente/tests/*.sh
+          rm -rf out/SecretBlox-Linux/sorgente/build out/SecretBlox-Linux/sorgente/secretblox out/SecretBlox-Linux/sorgente/libsecretblox_vk.so out/SecretBlox-Linux/sorgente/secretblox-gui
+          cp linux/sorgente/secretblox linux/sorgente/libsecretblox_vk.so linux/sorgente/secretblox-gui out/SecretBlox-Linux/
+          chmod +x out/SecretBlox-Linux/secretblox out/SecretBlox-Linux/secretblox-gui out/SecretBlox-Linux/*.sh out/SecretBlox-Linux/sorgente/*.sh out/SecretBlox-Linux/sorgente/tests/*.sh
           cd out && zip -qr ../SecretBlox-Linux.zip SecretBlox-Linux
       - uses: actions/upload-artifact@v4
         with:
           name: linux
           path: SecretBlox-Linux.zip
+
+  android:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build SecretBlox-Android.apk
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/secretblox.jks"
+            export ANDROID_KEYSTORE="$RUNNER_TEMP/secretblox.jks"
+          fi
+          sh android/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: android/SecretBlox-Android.apk
 
   mac:
     runs-on: macos-15
@@ -73,7 +93,8 @@ jobs:
           path: mac/build/SecretBlox-Mac.zip
 
   release:
-    needs: [windows, linux, mac]
+    needs: [windows, linux, mac, android]
+    if: github.ref == 'refs/heads/main'   # other branches: only build and test
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -91,6 +112,7 @@ jobs:
           echo "setup_sha256=$(sha256sum dist/SecretBlox-Setup.exe | cut -d' ' -f1)" >> dist/version.txt
           echo "linux_sha256=$(sha256sum dist/SecretBlox-Linux.zip | cut -d' ' -f1)" >> dist/version.txt
           echo "mac_sha256=$(sha256sum dist/SecretBlox-Mac.zip | cut -d' ' -f1)" >> dist/version.txt
+          echo "android_sha256=$(sha256sum dist/SecretBlox-Android.apk | cut -d' ' -f1)" >> dist/version.txt
           cat dist/version.txt
       - name: Publish the downloads
         env:
@@ -102,4 +124,4 @@ jobs:
           gh release create latest -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
             --title "$title" \
             --notes "Download the file for your system: SecretBlox-Setup.exe (Windows), SecretBlox-Mac.zip (Mac), SecretBlox-Linux.zip (Linux, Sober). Instructions are on the main page. / Scarica il file per il tuo sistema; le istruzioni sono nella pagina principale." \
-            dist/SecretBlox-Setup.exe dist/SecretBlox-Mac.zip dist/SecretBlox-Linux.zip dist/version.txt
+            dist/SecretBlox-Setup.exe dist/SecretBlox-Mac.zip dist/SecretBlox-Linux.zip dist/SecretBlox-Android.apk dist/version.txt

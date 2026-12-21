@@ -8,3 +8,7 @@ linux/secretblox
 linux/sorgente/libsecretblox_vk.so
 linux/libsecretblox_vk.so
 __pycache__/
+linux/sorgente/secretblox-gui
+linux/secretblox-gui
+android/build/
+android/SecretBlox-Android.apk
